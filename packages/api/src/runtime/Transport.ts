@@ -210,7 +210,12 @@ export const send = Effect.fn("Transport.send")(function*(
     return { status: response.status, body: inner.body, requestId, rateLimit } satisfies Exchange
   }
   const now = yield* Clock.currentTimeMillis
-  const metadata: AiError.ProviderMetadata = { status: response.status, requestId }
+  const detail = isJsonObject(body) ? body["detail"] : undefined
+  const providerErrorType = isJsonObject(detail) ? detail["error_type"] : undefined
+  const metadata: AiError.ProviderMetadata = {
+    status: response.status, requestId,
+    ...(typeof providerErrorType === "string" ? { providerErrorType } : {})
+  }
   const description = (parsed ? describeErrorBody(body) : undefined) ?? (text.length > 0 && text.length <= 500 && !parsed ? text : undefined)
   yield* Effect.logDebug("decision provider error").pipe(
     Effect.annotateLogs({ deployment: Deployment.key(deployment), status: response.status, requestId: requestId ?? "" })

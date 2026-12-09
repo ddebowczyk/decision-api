@@ -68,6 +68,15 @@ describe("Transport.send failures", () => {
       }
     }))
 
+  it.effect("retains a structured provider error type independently of the message", () =>
+    Effect.gen(function*() {
+      const typed = yield* failure([{ status: 400, body: { detail: { error_type: "max_tokens_exceeded" } } }])
+      const plain = yield* failure([{ status: 400, body: { detail: "max_tokens_exceeded" } }])
+      if (typed.reason._tag !== "InvalidRequestError" || plain.reason._tag !== "InvalidRequestError") throw new Error("expected invalid requests")
+      assert.strictEqual(typed.reason.metadata?.providerErrorType, "max_tokens_exceeded")
+      assert.isUndefined(plain.reason.metadata?.providerErrorType)
+    }))
+
   it.effect("422 and 400 bodies are InvalidRequestError with field paths", () =>
     Effect.gen(function*() {
       const e = yield* failure([{ status: 422, body: Fixture.json("typesafe-422") }])
