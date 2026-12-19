@@ -10,6 +10,7 @@
  *
  * @since 0.1.0
  */
+import { Match } from "effect"
 import * as Box from "./Box.ts"
 import * as Evidence from "./Evidence.ts"
 import * as Question from "./Question.ts"
@@ -144,17 +145,16 @@ const finiteAnswer = (q: Question.Any, c: Candidate, tolerance: number): Verdict
   const r = distribution(outcomes, c.probabilities, tolerance, c.undetermined)
   if ("_tag" in r) return r
   const { d, corrections } = r
-  switch (q.kind) {
-    case "boolean":
-      return { _tag: "Valid", value: d.probabilities["true"], evidence: d, corrections }
-    case "score": {
+  return Match.value(q.kind).pipe(
+    Match.when("boolean", (): Verdict => ({ _tag: "Valid", value: d.probabilities["true"], evidence: d, corrections })),
+    Match.when("score", (): Verdict => {
       const value = Evidence.expectedIndex(d)
       const notes = c.nativeScore !== undefined && Math.abs(c.nativeScore - value) > tolerance
         ? [`native score ${c.nativeScore} replaced by recomputed ${value}`]
         : []
       return { _tag: "Valid", value, evidence: d, corrections: [...corrections, ...notes] }
-    }
-    default: {
+    }),
+    Match.orElse((): Verdict => {
       const mode = Evidence.mode(d)
       if (c.label === undefined) return { _tag: "Valid", value: mode, evidence: d, corrections }
       if (!Object.hasOwn(d.probabilities, c.label)) return invalid(`unknown label "${c.label}"`)
@@ -163,8 +163,8 @@ const finiteAnswer = (q: Question.Any, c: Candidate, tolerance: number): Verdict
         return invalid(`label "${c.label}" inconsistent with its distribution (mode is "${mode}")`)
       }
       return { _tag: "Valid", value: c.label, evidence: d, corrections }
-    }
-  }
+    })
+  )
 }
 
 /**

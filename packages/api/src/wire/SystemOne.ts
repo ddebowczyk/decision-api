@@ -8,17 +8,16 @@
  *
  * @since 0.1.0
  */
-import { Result } from "effect"
+import { Match, Result } from "effect"
 import * as Codec from "./Codec.ts"
 import { isJsonObject, type JsonObject } from "./Json.ts"
 import type * as Question from "../domain/Question.ts"
 import * as Wire from "./Wire.ts"
 
-const encodeQuestion = (q: Question.Any): Wire.Value => {
-  switch (q.kind) {
-    case "box":
-      return Wire.obj([["type", "box"], ["instructions", q.instructions]])
-    case "boolean": {
+const encodeQuestion = (q: Question.Any): Wire.Value =>
+  Match.value(q.kind).pipe(
+    Match.when("box", () => Wire.obj([["type", "box"], ["instructions", q.instructions]])),
+    Match.when("boolean", () => {
       const c = (q as Question.BooleanQuestion).criteria
       const criteria = c === undefined
         ? []
@@ -31,23 +30,25 @@ const encodeQuestion = (q: Question.Any): Wire.Value => {
         ["instructions", q.instructions],
         ...(criteria.length > 0 ? [["criteria", Wire.obj(criteria)] as const] : [])
       ])
-    }
-    case "choice":
-      return Wire.obj([
+    }),
+    Match.when("choice", () =>
+      Wire.obj([
         ["type", "choice"],
         ["instructions", q.instructions],
         ["criteria", Wire.obj((q as Question.ChoiceQuestion<string>).options.map((o) => [o.label, o.description]))]
       ])
-    case "score":
-      return Wire.obj([
+    ),
+    Match.when("score", () =>
+      Wire.obj([
         ["type", "score"],
         ["instructions", q.instructions],
         ["criteria", (q as Question.ScoreQuestion<string>).levels.map((l) => l.description ?? l.label)]
       ])
-    default:
+    ),
+    Match.orElse(() => {
       throw new TypeError(`SystemOne: no encoder for ${q.kind}; the planner should have rejected it`)
-  }
-}
+    })
+  )
 
 const nativeOf = (a: JsonObject): { readonly confidence: number | undefined; readonly fields: JsonObject } => ({
   confidence: Codec.finiteOrUndefined(a["confidence"]),
@@ -83,27 +84,28 @@ const decodeAnswer = (q: Question.Any, raw: unknown): Codec.DecodedAnswer => {
   if (raw["type"] !== undefined && raw["type"] !== expected) {
     return { _tag: "Malformed", problem: `expected a ${expected} answer, got ${String(raw["type"])}`, native }
   }
-  switch (q.kind) {
-    case "box":
-      return { _tag: "Candidate", candidate: { box: raw["box"] }, native }
-    case "boolean": {
+  return Match.value(q.kind).pipe(
+    Match.when("box", (): Codec.DecodedAnswer => ({ _tag: "Candidate", candidate: { box: raw["box"] }, native })),
+    Match.when("boolean", (): Codec.DecodedAnswer => {
       const p = raw["noul"]
-      if (typeof p !== "number") return { _tag: "Malformed", problem: "noul is not a number", native }
-      return { _tag: "Candidate", candidate: { probabilities: [["true", p], ["false", 1 - p]] }, native }
-    }
-    case "choice": {
+      return typeof p !== "number"
+        ? { _tag: "Malformed", problem: "noul is not a number", native }
+        : { _tag: "Candidate", candidate: { probabilities: [["true", p], ["false", 1 - p]] }, native }
+    }),
+    Match.when("choice", (): Codec.DecodedAnswer => {
       const label = raw["choice"]
-      if (label !== undefined && typeof label !== "string") return { _tag: "Malformed", problem: "choice is not a string", native }
-      return { _tag: "Candidate", candidate: { label, probabilities: numericEntries(raw["probabilities"]) }, native }
-    }
-    default: {
+      return label !== undefined && typeof label !== "string"
+        ? { _tag: "Malformed", problem: "choice is not a string", native }
+        : { _tag: "Candidate", candidate: { label, probabilities: numericEntries(raw["probabilities"]) }, native }
+    }),
+    Match.orElse((): Codec.DecodedAnswer => {
       const levels = (q as Question.ScoreQuestion<string>).levels
       const probabilities = scoreEntries(raw["probabilities"], levels)
       // Fastino's `score` is the integer argmax; its weighted value is `expected_level`.
       const nativeScore = Codec.finiteOrUndefined(raw["expected_level"]) ?? Codec.finiteOrUndefined(raw["score"])
       return { _tag: "Candidate", candidate: { probabilities, nativeScore }, native }
-    }
-  }
+    })
+  )
 }
 
 const usageOf = (u: { readonly [k: string]: unknown } | undefined): Codec.Usage => {

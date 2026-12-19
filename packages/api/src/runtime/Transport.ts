@@ -5,7 +5,7 @@
  *
  * @since 0.1.0
  */
-import { Clock, Duration, Effect, Redacted } from "effect"
+import { Clock, DateTime, Duration, Effect, Match, Option, Redacted, Result } from "effect"
 import * as AiError from "effect/ai/AiError"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import * as Deployment from "../providers/deployment.ts"
@@ -85,33 +85,29 @@ const retryAfter = (headers: Readonly<Record<string, string | undefined>>, nowMi
   }
   const seconds = Number(header)
   if (Number.isFinite(seconds) && seconds >= 0) return Duration.seconds(seconds)
-  const at = Date.parse(header)
-  return Number.isNaN(at) ? undefined : Duration.millis(Math.max(0, at - nowMillis))
+  return DateTime.make(header).pipe(
+    Option.map((dt) => Duration.millis(Math.max(0, DateTime.toEpochMillis(dt) - nowMillis))),
+    Option.getOrUndefined
+  )
 }
 
 const reasonFor = (status: number, description: string | undefined, metadata: AiError.ProviderMetadata, wait: Duration.Duration | undefined): AiError.AiErrorReason => {
   const common = { metadata, ...(description !== undefined ? { description } : {}) }
-  switch (status) {
-    case 400:
-    case 413:
-    case 415:
-    case 422:
-      return new AiError.InvalidRequestError(common)
-    case 402:
-      return new AiError.QuotaExhaustedError({ metadata: description !== undefined ? { ...metadata, description } : metadata })
-    case 401:
-      return new AiError.AuthenticationError({ kind: "InvalidKey", ...common })
-    case 403:
-      return new AiError.AuthenticationError({ kind: "InsufficientPermissions", ...common })
+  return Match.value(status).pipe(
+    Match.when(Match.is(400, 413, 415, 422), () => new AiError.InvalidRequestError(common)),
+    Match.when(402, () => new AiError.QuotaExhaustedError({ metadata: description !== undefined ? { ...metadata, description } : metadata })),
+    Match.when(401, () => new AiError.AuthenticationError({ kind: "InvalidKey", ...common })),
+    Match.when(403, () => new AiError.AuthenticationError({ kind: "InsufficientPermissions", ...common })),
     // 425 Too Early: the model is warming (Fastino). RateLimitError is the reason that carries Retry-After.
-    case 425:
-    case 429:
-      return new AiError.RateLimitError({ metadata: description !== undefined ? { ...metadata, description } : metadata, ...(wait !== undefined ? { retryAfter: wait } : {}) })
-    default:
-      return status >= 500
-        ? new AiError.InternalProviderError({ metadata, description: description ?? `HTTP ${status}` })
+    Match.when(Match.is(425, 429), () =>
+      new AiError.RateLimitError({ metadata: description !== undefined ? { ...metadata, description } : metadata, ...(wait !== undefined ? { retryAfter: wait } : {}) })
+    ),
+    Match.orElse((s) =>
+      s >= 500
+        ? new AiError.InternalProviderError({ metadata, description: description ?? `HTTP ${s}` })
         : new AiError.UnknownError(common)
-  }
+    )
+  )
 }
 
 /**
@@ -191,13 +187,11 @@ export const send = Effect.fn("Transport.send")(function*(
   const requestId = REQUEST_ID_HEADERS.map((h) => headers[h]).find((v) => v !== undefined) ?? null
   const rateLimit = Object.fromEntries(Object.entries(headers).filter(([k]) => k.startsWith("x-ratelimit-")))
   const text = yield* response.text.pipe(Effect.catch(() => Effect.succeed("")))
-  let body: unknown = undefined
-  let parsed = true
-  try {
-    body = text.length === 0 ? undefined : JSON.parse(text)
-  } catch {
-    parsed = false
-  }
+  const parsedBody = text.length === 0
+    ? Result.succeed(undefined as unknown)
+    : Result.try(() => JSON.parse(text) as unknown)
+  const parsed = Result.isSuccess(parsedBody)
+  const body = parsed ? parsedBody.success : undefined
   yield* Effect.annotateCurrentSpan({ "http.response.status_code": response.status, ...(requestId !== null ? { "decision.request_id": requestId } : {}) })
   if (response.status >= 200 && response.status < 300) {
     if (!parsed || body === undefined) {

@@ -1,3 +1,4 @@
+import { Match } from "effect"
 import type * as Answer from "../domain/Answer.ts"
 import * as Decision from "../domain/Decision.ts"
 import type * as Question from "../domain/Question.ts"
@@ -12,24 +13,21 @@ interface CallResult {
   readonly attempt: number
 }
 
-const settle = (question: Question.Any, answer: Codec.DecodedAnswer | undefined, origin: Answer.Origin, tolerance: number): Answer.Any => {
-  switch (answer?._tag) {
-    case "Refused":
-      return { status: "refused", reason: answer.reason, origin, native: answer.native }
-    case "Abstained":
-      return { status: "abstained", reason: answer.reason, origin, native: answer.native }
-    case "Malformed":
-      return { status: "error", problem: answer.problem, origin, native: answer.native }
-    case "Candidate": {
-      const verdict = Validate.answer(question, answer.candidate, tolerance)
-      return verdict._tag === "Valid"
-        ? { status: "answered", value: verdict.value, evidence: verdict.evidence, corrections: verdict.corrections, origin, native: answer.native }
-        : { status: "error", problem: verdict.problem, origin, native: answer.native }
-    }
-    default:
-      return { status: "error", problem: "no answer in the response", origin, native: { confidence: undefined, fields: {} } }
-  }
-}
+const settle = (question: Question.Any, answer: Codec.DecodedAnswer | undefined, origin: Answer.Origin, tolerance: number): Answer.Any =>
+  answer === undefined
+    ? { status: "error", problem: "no answer in the response", origin, native: { confidence: undefined, fields: {} } }
+    : Match.valueTags(answer, {
+      Refused: (a): Answer.Any => ({ status: "refused", reason: a.reason, origin, native: a.native }),
+      Abstained: (a): Answer.Any => ({ status: "abstained", reason: a.reason, origin, native: a.native }),
+      Malformed: (a): Answer.Any => ({ status: "error", problem: a.problem, origin, native: a.native }),
+      Candidate: (a): Answer.Any => {
+        const verdict = Validate.answer(question, a.candidate, tolerance)
+        return Match.valueTags(verdict, {
+          Valid: (v): Answer.Any => ({ status: "answered", value: v.value, evidence: v.evidence, corrections: v.corrections, origin, native: a.native }),
+          Invalid: (v): Answer.Any => ({ status: "error", problem: v.problem, origin, native: a.native })
+        })
+      }
+    })
 
 export const assembleAnswers = <D extends Decision.Any>(
   definition: D,

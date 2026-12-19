@@ -6,7 +6,7 @@
  *
  * @since 0.1.0
  */
-import { Config, Data, Duration, type Redacted, Result } from "effect"
+import { Config, Duration, type Redacted, Result, Schema } from "effect"
 import * as Deployment from "./deployment.ts"
 import * as Capabilities from "./Capabilities.ts"
 import type { Lowering, WireIds } from "../planning/Planner.ts"
@@ -44,11 +44,11 @@ export const param = (name: string): Config.Config<string> => Config.NonEmptyStr
  *
  * @since 0.1.0
  */
-export class ProviderError extends Data.TaggedError("ProviderError")<{
-  readonly provider: string
-  readonly message: string
-  readonly hint: string
-}> {}
+export class ProviderError extends Schema.TaggedError<ProviderError>()("ProviderError", {
+  provider: Schema.String,
+  message: Schema.String,
+  hint: Schema.String
+}) {}
 
 /** @since 0.1.0 */
 export interface Provider {

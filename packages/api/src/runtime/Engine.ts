@@ -6,7 +6,7 @@
  *
  * @since 0.1.0
  */
-import { Clock, type Config, Context, Data, Duration, Effect, Layer, Metric, Redacted, Reducer, Ref, Result, Schedule, Struct } from "effect"
+import { Clock, type Config, Context, Duration, Effect, Layer, Metric, Redacted, Reducer, Ref, Result, Schedule, Schema, Struct } from "effect"
 import * as AiError from "effect/ai/AiError"
 import type { HttpClient } from "effect/http"
 import type * as Answer from "../domain/Answer.ts"
@@ -47,13 +47,17 @@ export interface DecisionResult<D extends Decision.Any = Decision.Any> {
  *
  * @since 0.1.0
  */
-export class DecisionIncomplete extends Data.TaggedError("DecisionIncomplete")<{
-  readonly definition: string
-  readonly message: string
-  readonly hint: string
-  readonly problems: ReadonlyArray<{ readonly questionId: string; readonly status: "refused" | "abstained" | "error"; readonly detail: string | null }>
-  readonly result: DecisionResult
-}> {}
+export class DecisionIncomplete extends Schema.TaggedError<DecisionIncomplete>()("DecisionIncomplete", {
+  definition: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+  problems: Schema.Array(Schema.Struct({
+    questionId: Schema.String,
+    status: Schema.Literals(["refused", "abstained", "error"]),
+    detail: Schema.NullOr(Schema.String)
+  })),
+  result: Schema.Any as Schema.Codec<DecisionResult>
+}) {}
 
 /** @since 0.1.0 */
 export interface Service {

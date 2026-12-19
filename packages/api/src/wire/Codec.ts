@@ -5,7 +5,7 @@
  *
  * @since 0.1.0
  */
-import { Data, type Result } from "effect"
+import { type Result, Schema } from "effect"
 import type { Reasoning } from "../providers/deployment.ts"
 import type * as Image from "../domain/Image.ts"
 import type * as Answer from "../domain/Answer.ts"
@@ -62,10 +62,10 @@ export interface Decoded {
  *
  * @since 0.1.0
  */
-export class CodecError extends Data.TaggedError("CodecError")<{
-  readonly codec: string
-  readonly message: string
-}> {}
+export class CodecError extends Schema.TaggedError<CodecError>()("CodecError", {
+  codec: Schema.String,
+  message: Schema.String
+}) {}
 
 /**
  * Why a call cannot be sent in this wire format, and what would fix it.

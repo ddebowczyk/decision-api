@@ -17,7 +17,7 @@
  *
  * @since 0.1.0
  */
-import { Result, Schema } from "effect"
+import { Match, Result, Schema } from "effect"
 import * as Codec from "../../wire/Codec.ts"
 import { isJsonObject, type JsonObject } from "../../wire/Json.ts"
 import * as Question from "../../domain/Question.ts"
@@ -32,20 +32,22 @@ const text = (d: Question.Description): string => (typeof d === "string" ? d : W
 const labelled = (head: string, d: Question.Description | null | undefined) => (d === null || d === undefined ? head : `${head}: ${text(d)}`)
 
 /** The labels sent for a question, paired with the outcome each one stands for. */
-const labelsOf = (q: Question.Any): ReadonlyArray<readonly [label: string, outcome: string]> => {
-  switch (q.kind) {
-    case "boolean": {
+const labelsOf = (q: Question.Any): ReadonlyArray<readonly [label: string, outcome: string]> =>
+  Match.value(q.kind).pipe(
+    Match.when("boolean", () => {
       const c = (q as Question.BooleanQuestion).criteria
-      return [[labelled("yes", c?.true), "true"], [labelled("no", c?.false), "false"]]
-    }
-    case "choice":
-      return (q as Question.ChoiceQuestion<string>).options.map((o) => [labelled(o.label, o.description), o.label])
-    case "score":
-      return (q as Question.ScoreQuestion<string>).levels.map((l, i) => [`level ${i}: ${text(l.description ?? l.label)}`, l.label])
-    default:
+      return [[labelled("yes", c?.true), "true"] as const, [labelled("no", c?.false), "false"] as const]
+    }),
+    Match.when("choice", () =>
+      (q as Question.ChoiceQuestion<string>).options.map((o) => [labelled(o.label, o.description), o.label] as const)
+    ),
+    Match.when("score", () =>
+      (q as Question.ScoreQuestion<string>).levels.map((l, i) => [`level ${i}: ${text(l.description ?? l.label)}`, l.label] as const)
+    ),
+    Match.orElse(() => {
       throw new TypeError(`ClassifierDev: no encoder for ${q.kind}; the planner should have rejected it`)
-  }
-}
+    })
+  )
 
 const SENTENCE: Record<string, string> = {
   boolean: "Choose yes when the criterion holds and no otherwise.",

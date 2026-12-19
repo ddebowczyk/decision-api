@@ -4,7 +4,7 @@
  * then pass the catalog to a provider or the pure planner.
  * @since 0.1.0
  */
-import { Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import * as Deployment from "./deployments.ts"
 import * as Identity from "../domain/Identity.ts"
 import * as Wire from "../wire/Wire.ts"
@@ -125,7 +125,7 @@ export const override = (catalog: Catalog, provider: string, model: string, patc
 }
 
 const models = (d: Deployment.Snapshot): ReadonlyArray<string> =>
-  [...new Set([d.defaultModel, ...(d.pinnedModels ?? []), ...Object.keys(d.aliases), ...Object.values(d.aliases).filter((m): m is string => m !== null)])]
+  Arr.dedupe([d.defaultModel, ...(d.pinnedModels ?? []), ...Object.keys(d.aliases), ...Object.values(d.aliases).filter((m): m is string => m !== null)])
 
 /**
  * Built-in static declarations. Aliases have their own entries; overriding an

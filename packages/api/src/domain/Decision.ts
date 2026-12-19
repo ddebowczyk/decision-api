@@ -4,7 +4,7 @@
  *
  * @since 0.1.0
  */
-import { Data, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import type * as Answer from "./Answer.ts"
 import * as Image from "./Image.ts"
 import * as Identity from "./Identity.ts"
@@ -65,11 +65,11 @@ export type Input<D extends Any> = D["input"]["Type"]
  *
  * @since 0.1.0
  */
-export class DefinitionError extends Data.TaggedError("DefinitionError")<{
-  readonly definition: string
-  readonly message: string
-  readonly hint: string
-}> {}
+export class DefinitionError extends Schema.TaggedError<DefinitionError>()("DefinitionError", {
+  definition: Schema.String,
+  message: Schema.String,
+  hint: Schema.String
+}) {}
 
 const fail = (definition: string, message: string, hint: string): never => {
   throw new DefinitionError({ definition, message: `${definition}: ${message}`, hint })
@@ -177,12 +177,12 @@ export interface Prepared<D extends Any = Any> {
  *
  * @since 0.1.0
  */
-export class PreparationError extends Data.TaggedError("PreparationError")<{
-  readonly definition: string
-  readonly message: string
-  readonly hint: string
-  readonly cause: unknown
-}> {}
+export class PreparationError extends Schema.TaggedError<PreparationError>()("PreparationError", {
+  definition: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+  cause: Schema.Unknown
+}) {}
 
 /**
  * Encode an input with the definition's canonical JSON codec

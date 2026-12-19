@@ -1,4 +1,4 @@
-import { Result } from "effect"
+import { Match, Result } from "effect"
 import type * as Question from "../../domain/Question.ts"
 import * as Codec from "../../wire/Codec.ts"
 import { isJsonObject, type JsonObject } from "../../wire/Json.ts"
@@ -6,22 +6,24 @@ import { decodeAnswer } from "./native-answers.ts"
 
 const encodeQuestion = ({ id, question }: Codec.CallSpec["questions"][number]): JsonObject => {
   const instructions = question.instructions
-  switch (question.kind) {
-    case "boolean":
-      return { id, kind: "yesno", instructions }
-    case "choice":
-      return {
-        id, kind: "choice", instructions,
-        options: (question as Question.ChoiceQuestion<string>).options.map(({ label, description }) => ({ option: label, description }))
-      }
-    case "score":
-      return {
-        id, kind: "scale", instructions,
-        levels: (question as Question.ScoreQuestion<string>).levels.map(({ label, description }, level) => ({ level, description: description ?? label }))
-      }
-    default:
+  return Match.value(question.kind).pipe(
+    Match.when("boolean", (): JsonObject => ({ id, kind: "yesno", instructions })),
+    Match.when("choice", (): JsonObject => ({
+      id,
+      kind: "choice",
+      instructions,
+      options: (question as Question.ChoiceQuestion<string>).options.map(({ label, description }) => ({ option: label, description }))
+    })),
+    Match.when("score", (): JsonObject => ({
+      id,
+      kind: "scale",
+      instructions,
+      levels: (question as Question.ScoreQuestion<string>).levels.map(({ label, description }, level) => ({ level, description: description ?? label }))
+    })),
+    Match.orElse(() => {
       throw new TypeError(`Sage native decisions do not support ${question.kind} questions`)
-  }
+    })
+  )
 }
 
 export const codec: Codec.Codec = {

@@ -94,23 +94,25 @@ const decodeAnswer = (q: Question.Any, a: JsonObject): Codec.DecodedAnswer => {
   if (a["type"] === "refusal") return { _tag: "Refused", reason: null, native }
   const expected = q.kind === "boolean" ? "predicate" : q.kind
   if (a["type"] !== expected) return { _tag: "Malformed", problem: `expected a ${expected} answer, got ${String(a["type"])}`, native }
-  switch (q.kind) {
-    case "boolean": {
+  return Match.value(q.kind).pipe(
+    Match.when("boolean", (): Codec.DecodedAnswer => {
       const p = a["probability"]
-      if (typeof p !== "number") return { _tag: "Malformed", problem: "probability is not a number", native }
-      return { _tag: "Candidate", candidate: { probabilities: [["true", p], ["false", 1 - p]] }, native }
-    }
-    case "choice": {
+      return typeof p !== "number"
+        ? { _tag: "Malformed", problem: "probability is not a number", native }
+        : { _tag: "Candidate", candidate: { probabilities: [["true", p], ["false", 1 - p]] }, native }
+    }),
+    Match.when("choice", (): Codec.DecodedAnswer => {
       const label = a["choice"]
-      if (label !== undefined && typeof label !== "string") return { _tag: "Malformed", problem: "choice is not a string", native }
-      return { _tag: "Candidate", candidate: { label, probabilities: entries(a["probabilities"], "value") }, native }
-    }
-    default: {
+      return label !== undefined && typeof label !== "string"
+        ? { _tag: "Malformed", problem: "choice is not a string", native }
+        : { _tag: "Candidate", candidate: { label, probabilities: entries(a["probabilities"], "value") }, native }
+    }),
+    Match.orElse((): Codec.DecodedAnswer => {
       const levels = (q as Question.ScoreQuestion<string>).levels
       const probabilities = entries(a["probabilities"], "value")?.map(([i, p]) => [levels[Number(i)]?.label ?? `#${i}`, p] as const)
       return { _tag: "Candidate", candidate: { probabilities, nativeScore: Codec.finiteOrUndefined(a["score"]) }, native }
-    }
-  }
+    })
+  )
 }
 
 const usageOf = (u: { readonly [k: string]: unknown } | undefined): Codec.Usage =>

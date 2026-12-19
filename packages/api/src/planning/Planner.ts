@@ -10,7 +10,7 @@
  *
  * @since 0.1.0
  */
-import { Data, Result } from "effect"
+import { Array as Arr, Result, Schema } from "effect"
 import type * as Codec from "../wire/Codec.ts"
 import type * as Decision from "../domain/Decision.ts"
 import * as Deployment from "../providers/deployment.ts"
@@ -120,13 +120,22 @@ export type PlanErrorReason =
  *
  * @since 0.1.0
  */
-export class PlanError extends Data.TaggedError("PlanError")<{
-  readonly definition: string
-  readonly deployment: string
-  readonly reason: PlanErrorReason
-  readonly message: string
-  readonly hint: string
-}> {}
+export class PlanError extends Schema.TaggedError<PlanError>()("PlanError", {
+  definition: Schema.String,
+  deployment: Schema.String,
+  reason: Schema.Literals([
+    "unsupported",
+    "joint-unsupported",
+    "isolation-required",
+    "unknown-grouping",
+    "lowering-required",
+    "too-large",
+    "stale-plan",
+    "provider-constraint"
+  ]),
+  message: Schema.String,
+  hint: Schema.String
+}) {}
 
 
 const isStructured = (x: Question.Description | null | undefined): boolean => x !== null && x !== undefined && typeof x !== "string"
@@ -310,7 +319,7 @@ export const plan = (
       : entries.map(([id]) => loweredById.get(id)!)
   const constraints = codec.preflight?.({ ...base, questions: allQuestions }) ?? []
   if (constraints.length > 0) {
-    return fail("provider-constraint", constraints.map((c) => c.problem).join("; "), [...new Set(constraints.map((c) => c.hint))].join("; "))
+    return fail("provider-constraint", constraints.map((c) => c.problem).join("; "), Arr.dedupe(constraints.map((c) => c.hint)).join("; "))
   }
   const stateProblem = ContextLimits.stateProblem(state, deployment.limits.stateChars)
   if (stateProblem !== undefined) return fail("too-large", stateProblem, "Shorten the state")

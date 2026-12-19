@@ -5,7 +5,7 @@
  *
  * @since 0.1.0
  */
-import { Clock, Context, Data, Duration, Effect, Ref } from "effect"
+import { Clock, Context, Duration, Effect, Ref, Schema } from "effect"
 
 /**
  * The scope's budget ran out. Terminal: never retried, never a reason to fall
@@ -13,12 +13,12 @@ import { Clock, Context, Data, Duration, Effect, Ref } from "effect"
  *
  * @since 0.1.0
  */
-export class BudgetExhausted extends Data.TaggedError("BudgetExhausted")<{
-  readonly kind: "attempts" | "deadline"
-  readonly message: string
-  readonly hint: string
-  readonly lastError: unknown
-}> {}
+export class BudgetExhausted extends Schema.TaggedError<BudgetExhausted>()("BudgetExhausted", {
+  kind: Schema.Literals(["attempts", "deadline"]),
+  message: Schema.String,
+  hint: Schema.String,
+  lastError: Schema.Unknown
+}) {}
 
 /** @since 0.1.0 */
 export interface Service {

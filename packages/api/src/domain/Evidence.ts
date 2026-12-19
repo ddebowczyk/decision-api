@@ -96,6 +96,16 @@ export const entropy = <L extends string>(d: FiniteDistribution<L>): number =>
  * @since 0.1.0
  */
 export const margin = <L extends string>(d: FiniteDistribution<L>): number => {
-  const ps = d.outcomes.map((o) => d.probabilities[o]).sort((a, b) => b - a)
-  return (ps[0] ?? 0) - (ps[1] ?? 0)
+  let first = 0
+  let second = 0
+  for (const o of d.outcomes) {
+    const p = d.probabilities[o]
+    if (p > first) {
+      second = first
+      first = p
+    } else if (p > second) {
+      second = p
+    }
+  }
+  return first - second
 }

@@ -21,7 +21,7 @@
  *
  * @since 0.1.0
  */
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Match, Schema } from "effect"
 import * as AiError from "effect/ai/AiError"
 import type * as UpDecision from "effect/ai/Decision"
 import * as DecisionModel from "effect/ai/DecisionModel"
@@ -72,16 +72,12 @@ export const metadataOf = (response: { readonly metadata: DecisionModel.DecideRe
   return m !== null && typeof m === "object" && !Array.isArray(m) ? m as unknown as Metadata : undefined
 }
 
-const toQuestion = (d: Supported): Q.Any => {
-  switch (d._tag) {
-    case "Probability":
-      return Q.boolean(d.instructions, d.criteria)
-    case "Classify":
-      return Q.choice(d.instructions, Object.entries(d.criteria))
-    case "Rate":
-      return Q.score(d.instructions, d.criteria.map((c) => [c.label, c.description] as const))
-  }
-}
+const toQuestion = (d: Supported): Q.Any =>
+  Match.valueTags(d, {
+    Probability: (p) => Q.boolean(p.instructions, p.criteria),
+    Classify: (c) => Q.choice(c.instructions, Object.entries(c.criteria)),
+    Rate: (r) => Q.score(r.instructions, r.criteria.map((c) => [c.label, c.description] as const))
+  })
 
 /** One upstream answer, or `undefined` to leave the key out (settles as `Missing`). */
 const toProviderAnswer = (kind: Supported["_tag"], a: Answer.Any): DecisionModel.ProviderAnswer | undefined => {
@@ -89,14 +85,12 @@ const toProviderAnswer = (kind: Supported["_tag"], a: Answer.Any): DecisionModel
   if (a.status !== "answered") return undefined
   const probabilities = a.evidence.kind === "finite-distribution" ? { probabilities: a.evidence.probabilities } : {}
   const confidence = a.native.confidence !== undefined ? { confidence: a.native.confidence } : {}
-  switch (kind) {
-    case "Probability":
-      return { _tag: "Probability", probability: a.value as number }
-    case "Classify":
-      return { _tag: "Classify", label: a.value as string, ...probabilities, ...confidence }
-    case "Rate":
-      return { _tag: "Rate", rating: a.value as number, ...probabilities, ...confidence }
-  }
+  return Match.value(kind).pipe(
+    Match.when("Probability", (): DecisionModel.ProviderAnswer => ({ _tag: "Probability", probability: a.value as number })),
+    Match.when("Classify", (): DecisionModel.ProviderAnswer => ({ _tag: "Classify", label: a.value as string, ...probabilities, ...confidence })),
+    Match.when("Rate", (): DecisionModel.ProviderAnswer => ({ _tag: "Rate", rating: a.value as number, ...probabilities, ...confidence })),
+    Match.exhaustive
+  )
 }
 
 const detailOf = (a: Answer.Any): string | null =>
