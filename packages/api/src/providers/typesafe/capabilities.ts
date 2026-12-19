@@ -1,4 +1,4 @@
-import type { Declaration } from "../Capabilities.ts"
+import type { Declaration } from "../capability-types.ts"
 import type { Snapshot } from "../deployment.ts"
 
 export const forModel = (deployment: Snapshot, row: Declaration): Declaration => {

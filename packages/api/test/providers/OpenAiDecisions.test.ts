@@ -1,6 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Result } from "effect"
-import { type Codec, Deployment, OpenAiDecisions, Q, Validate, Wire } from "../../src/index.ts"
+import { Effect, Layer, Redacted, Result, Schema } from "effect"
+import {
+  Capabilities, type Codec, Decision, Deployment, Engine, OpenAiDecisions, Planner, Q, Validate, Wire
+} from "../../src/index.ts"
+import * as Image from "../../src/domain/Image.ts"
+import { Provider } from "../../src/providers/index.ts"
+import { ScriptedHttp } from "../../src/testing/index.ts"
+import { Triage, triageInput } from "../fixtures/triage.ts"
+import { redImage, Visual } from "../fixtures/visual.ts"
 import * as Fixture from "../fixtures/wire.ts"
 
 /** The spec behind the live probe of 2026-10-18. */
@@ -45,9 +52,109 @@ describe("OpenAiDecisions.encode", () => {
       `{"model":"m","input":"s","questions":[{"type":"score","name":"u","instructions":"u?","levels":[{"label":"low","description":"Can wait"},{"label":"high"}]},{"type":"choice","name":"c","instructions":"c?","choices":[{"value":"10"},{"value":"2"}]}]}`
     )
   })
-  it("refuses object state, which needs the stringify-state lowering", () => {
-    assert.throws(() => OpenAiDecisions.codec.encode({ ...probe, state: { a: 1 } }), /stringify-state/)
+  it("encodes structured object and array-of-objects state using input_json", () => {
+    const obj = JSON.parse(Wire.stringify(OpenAiDecisions.codec.encode({ ...probe, state: { a: 1, b: "x" } })))
+    assert.deepStrictEqual(obj.input, [{
+      role: "user",
+      content: [{ type: "input_json", data: { a: 1, b: "x" } }]
+    }])
+    const arr = JSON.parse(Wire.stringify(OpenAiDecisions.codec.encode({ ...probe, state: [{ id: 1 }, { id: 2 }] })))
+    assert.deepStrictEqual(arr.input, [{
+      role: "user",
+      content: [{ type: "input_json", data: [{ id: 1 }, { id: 2 }] }]
+    }])
   })
+  it("encodes images alongside text or input_json in a user message", () => {
+    const preparedRed = Image.prepare(redImage)
+    const withText = JSON.parse(Wire.stringify(OpenAiDecisions.codec.encode({
+      ...probe,
+      state: "Inspect this photo.",
+      images: [preparedRed]
+    })))
+    assert.deepStrictEqual(withText.input, [{
+      role: "user",
+      content: [
+        { type: "input_text", text: "Inspect this photo." },
+        { type: "input_image", image_url: `data:image/png;base64,${redImage.dataBase64}` }
+      ]
+    }])
+    const withJson = JSON.parse(Wire.stringify(OpenAiDecisions.codec.encode({
+      ...probe,
+      state: { orderId: "123" },
+      images: [preparedRed]
+    })))
+    assert.deepStrictEqual(withJson.input, [{
+      role: "user",
+      content: [
+        { type: "input_json", data: { orderId: "123" } },
+        { type: "input_image", image_url: `data:image/png;base64,${redImage.dataBase64}` }
+      ]
+    }])
+  })
+  it("rejects non-object/non-object-array JSON state", () => {
+    assert.throws(() => OpenAiDecisions.codec.encode({ ...probe, state: 42 }), /input_json/)
+    assert.throws(() => OpenAiDecisions.codec.encode({ ...probe, state: [1, 2] }), /input_json/)
+  })
+})
+
+describe("OpenAiDecisions preflight, capabilities, and engine", () => {
+  it("declares image support and updated GA limits for gpt-6-luna", () => {
+    const decl = Capabilities.get(Capabilities.builtIn, "openai", "gpt-6-luna")
+    assert.isDefined(decl)
+    assert.strictEqual(decl?.features["images"]?.support, "supported")
+    assert.strictEqual(decl?.features["images"]?.adapterSupport, "supported")
+    assert.deepStrictEqual(Deployment.openai.limits.questionsPerCall, { value: 400, evidence: "exact" })
+    assert.isTrue(Deployment.openai.structuredState)
+  })
+
+  it("rejects primitive JSON state and >128 images in preflight", () => {
+    const D = Decision.make("num", { revision: "1", input: Schema.Number, questions: [["ok", Q.boolean("ok?")]] })
+    const badState = Planner.plan(Effect.runSync(Decision.prepare(D, 42)), Deployment.openai)
+    assert.isTrue(Result.isFailure(badState) && badState.failure.reason === "provider-constraint")
+
+    const tooManyImages = Planner.plan(
+      Effect.runSync(Decision.prepare(Visual, "too many", { images: Array.from({ length: 129 }, () => redImage) })),
+      Deployment.openai
+    )
+    assert.isTrue(Result.isFailure(tooManyImages) && tooManyImages.failure.reason === "provider-constraint")
+  })
+
+  it.effect("sends structured object state natively via input_json without stringify-state", () =>
+    Effect.gen(function*() {
+      const r = yield* Engine.decide(Triage, triageInput)
+      const [req] = yield* (yield* ScriptedHttp.Requests).all
+      const sent = JSON.parse(req!.body!)
+      assert.strictEqual(sent.input[0].role, "user")
+      assert.strictEqual(sent.input[0].content[0].type, "input_json")
+      assert.deepStrictEqual(sent.input[0].content[0].data, triageInput)
+      assert.strictEqual(r.answers.refund.status, "answered")
+      assert.deepStrictEqual(r.answers.refund.origin.lowerings, [])
+    }).pipe(
+      Effect.provide(
+        Engine.layerFor(Provider.openai({ apiKey: Redacted.make("test-key"), retry: { times: 0 } })).pipe(
+          Layer.provideMerge(ScriptedHttp.layer([{ status: 200, body: Fixture.json("openai-200") }]))
+        )
+      )
+    ))
+
+  it.effect("sends images via input_image through Engine", () =>
+    Effect.gen(function*() {
+      const r = yield* Engine.decide(Visual, "Inspect", { images: [redImage] })
+      const [req] = yield* (yield* ScriptedHttp.Requests).all
+      const sent = JSON.parse(req!.body!)
+      assert.strictEqual(sent.input[0].content[1].type, "input_image")
+      assert.strictEqual(r.answers.red.status, "answered")
+      assert.deepStrictEqual(r.answers.red.origin.request, { images: 1 })
+    }).pipe(
+      Effect.provide(
+        Engine.layerFor(Provider.openai({ apiKey: Redacted.make("test-key"), retry: { times: 0 } })).pipe(
+          Layer.provideMerge(ScriptedHttp.layer([{
+            status: 200,
+            body: { model: "gpt-6-luna", answers: [{ type: "predicate", name: "red", probability: 0.99 }] }
+          }]))
+        )
+      )
+    ))
 })
 
 describe("OpenAiDecisions.decode", () => {

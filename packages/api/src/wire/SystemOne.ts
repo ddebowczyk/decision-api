@@ -8,7 +8,7 @@
  *
  * @since 0.1.0
  */
-import { Result, Schema } from "effect"
+import { Result } from "effect"
 import * as Codec from "./Codec.ts"
 import { isJsonObject, type JsonObject } from "./Json.ts"
 import type * as Question from "../domain/Question.ts"
@@ -49,20 +49,32 @@ const encodeQuestion = (q: Question.Any): Wire.Value => {
   }
 }
 
-const Envelope = Schema.Struct({
-  model: Schema.optionalKey(Schema.String),
-  answers: Schema.Record(Schema.String, Schema.Unknown),
-  usage: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown))
-})
-const decodeEnvelope = Schema.decodeUnknownResult(Envelope)
-
 const nativeOf = (a: JsonObject): { readonly confidence: number | undefined; readonly fields: JsonObject } => ({
   confidence: Codec.finiteOrUndefined(a["confidence"]),
   fields: a
 })
 
-const numericEntries = (u: unknown): ReadonlyArray<readonly [string, number]> | undefined =>
-  isJsonObject(u) ? Object.entries(u).map(([k, v]) => [k, typeof v === "number" ? v : Number.NaN] as const) : undefined
+const numericEntries = (u: unknown): ReadonlyArray<readonly [string, number]> | undefined => {
+  if (!isJsonObject(u)) return undefined
+  const out: Array<readonly [string, number]> = []
+  for (const k in u) {
+    if (!Object.hasOwn(u, k)) continue
+    const v = u[k]
+    out.push([k, typeof v === "number" ? v : Number.NaN])
+  }
+  return out
+}
+
+const scoreEntries = (u: unknown, levels: ReadonlyArray<Question.Option<string>>): ReadonlyArray<readonly [string, number]> | undefined => {
+  if (!isJsonObject(u)) return undefined
+  const out: Array<readonly [string, number]> = []
+  for (const k in u) {
+    if (!Object.hasOwn(u, k)) continue
+    const v = u[k]
+    out.push([levels[Number(k)]?.label ?? `#${k}`, typeof v === "number" ? v : Number.NaN])
+  }
+  return out
+}
 
 const decodeAnswer = (q: Question.Any, raw: unknown): Codec.DecodedAnswer => {
   if (!isJsonObject(raw)) return { _tag: "Malformed", problem: "answer is not an object", native: { confidence: undefined, fields: {} } }
@@ -86,8 +98,7 @@ const decodeAnswer = (q: Question.Any, raw: unknown): Codec.DecodedAnswer => {
     }
     default: {
       const levels = (q as Question.ScoreQuestion<string>).levels
-      const byIndex = numericEntries(raw["probabilities"])
-      const probabilities = byIndex?.map(([i, p]) => [levels[Number(i)]?.label ?? `#${i}`, p] as const)
+      const probabilities = scoreEntries(raw["probabilities"], levels)
       // Fastino's `score` is the integer argmax; its weighted value is `expected_level`.
       const nativeScore = Codec.finiteOrUndefined(raw["expected_level"]) ?? Codec.finiteOrUndefined(raw["score"])
       return { _tag: "Candidate", candidate: { probabilities, nativeScore }, native }
@@ -125,17 +136,25 @@ export const codec: Codec.Codec = {
   version: "1",
   encode,
   decode: (spec, body) => {
-    const r = decodeEnvelope(body)
-    if (Result.isFailure(r)) return Result.fail(new Codec.CodecError({ codec: "system-one", message: r.failure.message }))
-    const env = r.success
+    if (!isJsonObject(body)) return Result.fail(new Codec.CodecError({ codec: "system-one", message: "expected response object" }))
+    const rawAnswers = body["answers"]
+    if (!isJsonObject(rawAnswers)) return Result.fail(new Codec.CodecError({ codec: "system-one", message: "expected answers object" }))
+    const rawModel = body["model"]
+    if (rawModel !== undefined && typeof rawModel !== "string") {
+      return Result.fail(new Codec.CodecError({ codec: "system-one", message: "expected model to be a string" }))
+    }
+    const rawUsage = body["usage"]
+    if (rawUsage !== undefined && !isJsonObject(rawUsage)) {
+      return Result.fail(new Codec.CodecError({ codec: "system-one", message: "expected usage to be an object" }))
+    }
     const answers = new Map<string, Codec.DecodedAnswer>()
     for (const { id, question } of spec.questions) {
-      if (id in env.answers) answers.set(id, decodeAnswer(question, env.answers[id]))
+      if (Object.hasOwn(rawAnswers, id)) answers.set(id, decodeAnswer(question, rawAnswers[id]))
     }
     return Result.succeed({
-      reportedModel: env.model ?? null,
+      reportedModel: rawModel ?? null,
       answers,
-      usage: usageOf(env.usage)
+      usage: usageOf(rawUsage)
     })
   }
 }

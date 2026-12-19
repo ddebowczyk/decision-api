@@ -71,7 +71,7 @@ Provider.typesafe({
 
 `wireIds: "neutral"` sends `q0`, `q1`, … instead of your question ids, so ids that carry meaning never reach the provider; answers, origins and the ledger keep your ids.
 
-Providers differ, and the planner fails rather than hiding a difference. Perplexity lets questions in one call see each other: independent questions need `allow: ["split-for-isolation"]`. OpenAI takes text state only: object inputs need `allow: ["stringify-state"]`. Every lowering that gets applied is recorded on the plan and on each answer's origin.
+Providers differ, and the planner fails rather than hiding a difference. Perplexity lets questions in one call see each other: independent questions need `allow: ["split-for-isolation"]`. Gemini takes text state only: object inputs need `allow: ["stringify-state"]`. Every lowering that gets applied is recorded on the plan and on each answer's origin.
 
 ## Providers
 
@@ -80,8 +80,14 @@ Providers differ, and the planner fails rather than hiding a difference. Perplex
 | `Provider.typesafe()` | `TYPESAFE_API_KEY` | independent | `longContext: true` for large states |
 | `Provider.levanto()` | `LEVANTO_API_KEY` (or `SAGE_API_KEY`) | independent | SystemOne; `levanto-sage-2` default or `sage-latest`; 256 choices, 26 score levels |
 | `Provider.perplexity()` | `PERPLEXITY_API_KEY` | joint: `split-for-isolation` | |
-| `Provider.openai()` | `OPENAI_API_KEY` | independent | text state: `stringify-state` |
-| `Provider.respan()` | `RESPAN_API_KEY` | independent | boolean only, input `Respan.Span`; `p_not_observable` is `evidence.undetermined` |
+| `Provider.openai()` | `OPENAI_API_KEY` | independent, up to 400 per call | `gpt-6-luna`; native `input_json` objects/arrays and `input_image` (up to 128); 255 choices, 10 score levels |
+| `Provider.gemini()` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | independent, up to 1,000 per call | `gemini-decision-2` (default) or `gemini-decision-1`; text state (`stringify-state`), inline images, boolean criteria; 255 choices/levels |
+| `Provider.openrouter()` | `OPENROUTER_API_KEY` | independent (model-dependent) | System One gateway (`/api/v1/systemone`); routes to Jev, Mercury Decide, Liquid d1, Microsoft-Decision, Clef, Drex, Solar Decide |
+| `Provider.inception()` | `INCEPTION_API_KEY` | independent | `mercury-decide` (`/v1/decisions`); 255 choices, 10 score levels, up to 16 inline images (20 MiB body limit) |
+| `Provider.subq()` | `SUBQ_API_KEY` | independent, up to 256 per call | `subq-snap-1.3` (`/v1/systemone`); 384K context, 2,500 choices, 10 score levels |
+| `Provider.liquid()` | `LIQUID_API_KEY` | independent | `d1` / `d1-ultra` (`/decisions/v1/systemone`); inline `images` array (billed per question) |
+| `Provider.microsoft()` | `AZURE_API_KEY` / `MICROSOFT_FOUNDRY_API_KEY` / `AZURE_ENTRA_TOKEN`, `AZURE_FOUNDRY_RESOURCE` | independent | Microsoft Foundry `microsoft-decision-1.1` / `microsoft-decision-1` (`/providers/microsoft/v1/systemone`) |
+| `Provider.respan()` | `RESPAN_API_KEY` | independent | default `span-01` (boolean only, `Respan.Span`, `evidence.undetermined`); `model: "span-02"` uses `/api/v1/decisions` (System One) |
 | `Provider.clef({ model: "clef" \| "clef-flash" })` | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | joint: `split-for-isolation` | Workers AI envelope unwrapped; text state over the window is truncated by the provider |
 | `Provider.fastino()` | `FASTINO_API_KEY` (`X-API-Key`) | independent | text descriptions; 300 s timeout; 425 (warming) retried after `Retry-After` |
 | `Provider.classifierDev()` | none; `apiKey` optional | independent, 20 per call | text input; sends `share_data: false` |
@@ -102,8 +108,10 @@ Engine.decide(visualQuestion, "Inspect the attached image.", {
 })
 ```
 
-Use a pinned Jev 1.14 or 1.13 deployment, or Clef or Clef Flash configured
-with `allow: ["split-for-isolation"]` for independent questions. Jev 1.14
+Use a pinned Jev 1.14 or 1.13 deployment, Clef or Clef Flash (configured with
+`allow: ["split-for-isolation"]` for independent questions), OpenAI
+(`gpt-6-luna`), Gemini (`gemini-decision-2` / `gemini-decision-1`), Inception
+(`mercury-decide`), or Liquid (`d1` / `d1-ultra`). Jev 1.14
 also supports `Q.box(instructions)`, which returns normalized bounding-box
 edges. The planner rejects incompatible image inputs before HTTP, including
 during fallbacks. The Effect AI bridge currently handles text questions.

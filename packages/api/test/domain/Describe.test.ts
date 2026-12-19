@@ -24,7 +24,7 @@ describe("Errors.explain", () => {
   const ai = (reason: AiError.AiErrorReason) => AiError.make({ module: "typesafe", method: "decide", reason })
 
   it("gives every library error a tag, message and hint", () => {
-    const plan = Planner.plan(Effect.runSync(Decision.prepare(Triage, triageInput)), Deployment.openai)
+    const plan = Planner.plan(Effect.runSync(Decision.prepare(Triage, triageInput)), Deployment.gemini)
     const e = Result.isFailure(plan) ? plan.failure : assert.fail("expected PlanError")
     const x = Errors.explain(e)
     assert.strictEqual(x.tag, "PlanError")

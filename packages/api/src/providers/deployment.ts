@@ -17,7 +17,7 @@ export type LimitEvidence = "exact" | "conservative-bound" | "estimate"
 export type Limit = { readonly value: number; readonly evidence: LimitEvidence; readonly note?: string } | "unknown"
 
 /** @since 0.1.0 */
-export type Codec = "system-one" | "typesafe-system-one" | "clef-system-one" | "levanto-system-one" | "levanto-native-batch" | "openai-decisions" | "respan" | "classifier-dev"
+export type Codec = "system-one" | "typesafe-system-one" | "clef-system-one" | "inception-system-one" | "liquid-system-one" | "levanto-system-one" | "levanto-native-batch" | "openai-decisions" | "gemini-decisions" | "respan" | "classifier-dev"
 
 /**
  * What wraps the codec's body on the wire. `cloudflare`: the v4 API envelope

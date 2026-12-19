@@ -3,7 +3,7 @@
  *
  * @since 0.1.0
  */
-export const version = "0.3.1" as const
+export const version = "0.4.0" as const
 
 export * as Answer from "./domain/Answer.ts"
 export * as Decision from "./domain/Decision.ts"
@@ -19,6 +19,7 @@ export * as Capabilities from "./providers/Capabilities.ts"
 export * as Codec from "./wire/Codec.ts"
 export * as SystemOne from "./wire/SystemOne.ts"
 export * as OpenAiDecisions from "./providers/openai/codec.ts"
+export * as GeminiDecisions from "./providers/gemini/codec.ts"
 export * as Respan from "./providers/respan/codec.ts"
 export * as ClassifierDev from "./providers/classifier-dev/codec.ts"
 export * as Planner from "./planning/Planner.ts"

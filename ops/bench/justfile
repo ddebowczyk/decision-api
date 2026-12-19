@@ -1,0 +1,14 @@
+set positional-arguments := true
+
+# List benchmark commands.
+[default]
+list:
+    @just --list
+
+# Run speed and memory profiling benchmarks (optional substring filter).
+run *args:
+    node --expose-gc bench.ts "$@"
+
+# Emit machine-readable JSON benchmark results (optional substring filter).
+json *args:
+    node --expose-gc bench.ts --json "$@"

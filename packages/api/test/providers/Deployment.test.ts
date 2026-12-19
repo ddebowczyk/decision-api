@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Deployment, Q } from "../../src/index.ts"
 
-const all = [Deployment.typesafe, Deployment.basal, Deployment.perplexity, Deployment.openai]
+const all = [Deployment.typesafe, Deployment.basal, Deployment.perplexity, Deployment.openai, Deployment.gemini]
 
 describe("Deployment snapshots", () => {
   it("every snapshot cites sources, has a versioned key and core primitives", () => {
@@ -17,12 +17,17 @@ describe("Deployment snapshots", () => {
     assert.strictEqual(Deployment.perplexity.grouping, "joint")
     assert.strictEqual(Deployment.openai.grouping, "independent")
     assert.strictEqual(Deployment.openai.groupingSource, "documented")
+    assert.strictEqual(Deployment.gemini.grouping, "independent")
+    assert.strictEqual(Deployment.gemini.groupingSource, "documented")
   })
   it("records structured description and state support", () => {
     assert.isTrue(Deployment.typesafe.structuredDescriptions)
     assert.isTrue(Deployment.perplexity.structuredState)
     assert.isFalse(Deployment.openai.structuredDescriptions)
-    assert.isFalse(Deployment.openai.structuredState)
+    assert.isTrue(Deployment.openai.structuredState)
+    assert.isFalse(Deployment.gemini.structuredDescriptions)
+    assert.isFalse(Deployment.gemini.structuredState)
+    assert.isTrue(Deployment.gemini.booleanCriteria)
     assert.isFalse(Deployment.basal.structuredDescriptions)
   })
   it("is plain JSON, so agents can read it", () => {

@@ -52,11 +52,11 @@ describe("Planner.plan grouping", () => {
 })
 
 describe("Planner.plan lowerings", () => {
-  it("object state on OpenAI needs stringify-state, which is recorded", () => {
-    const e = err(Planner.plan(triage, Deployment.openai))
+  it("object state on Gemini needs stringify-state, which is recorded", () => {
+    const e = err(Planner.plan(triage, Deployment.gemini))
     assert.strictEqual(e.reason, "lowering-required")
     assert.match(e.hint, /allow: \["stringify-state"\]/)
-    const p = ok(Planner.plan(triage, Deployment.openai, { allow: ["stringify-state"] }))
+    const p = ok(Planner.plan(triage, Deployment.gemini, { allow: ["stringify-state"] }))
     assert.strictEqual(p.calls[0]!.spec.state, JSON.stringify(triageInput))
     assert.deepStrictEqual(p.lowerings, [{ name: "stringify-state", questionIds: [] }])
   })
@@ -114,10 +114,10 @@ describe("Planner.plan identity and preview", () => {
     assert.match(a.calls[0]!.callId, /^call-[0-9a-f]{12}-0$/)
   })
   it("preview is JSON an agent can read; bodies only on request", () => {
-    const p = ok(Planner.plan(triage, Deployment.openai, { allow: ["stringify-state"] }))
+    const p = ok(Planner.plan(triage, Deployment.openai))
     const v = Planner.preview(p) as Record<string, unknown>
     assert.deepStrictEqual(JSON.parse(JSON.stringify(v)), v)
-    assert.strictEqual(v["deployment"], "openai@2026-10-18")
+    assert.strictEqual(v["deployment"], Deployment.key(Deployment.openai))
     assert.notInclude(JSON.stringify(v), "Double charge")
     assert.include(JSON.stringify(Planner.preview(p, { bodies: true })), "Double charge")
   })

@@ -35,7 +35,7 @@ export interface Exchange {
   readonly rateLimit: Readonly<Record<string, string>>
 }
 
-const REQUEST_ID_HEADERS = ["x-request-id", "x-typesafe-request-id", "request-id", "x-respan-log-id", "cf-ray"]
+const REQUEST_ID_HEADERS = ["x-request-id", "x-typesafe-request-id", "request-id", "x-respan-log-id", "cf-ray", "x-goog-request-id"]
 
 /** The provider's own message from its error body, across the known envelopes. */
 export const describeErrorBody = (body: unknown): string | undefined => {
@@ -54,7 +54,7 @@ export const describeErrorBody = (body: unknown): string | undefined => {
   const error = body["error"]
   if (typeof error === "string") return typeof body["code"] === "string" ? `${body["code"]}: ${error}` : error
   if (isJsonObject(error) && typeof error["message"] === "string") {
-    const kind = error["type"] ?? error["code"]
+    const kind = error["type"] ?? (typeof error["code"] === "string" ? error["code"] : error["status"])
     return typeof kind === "string" ? `${kind}: ${error["message"]}` : error["message"]
   }
   // Cloudflare v4: `errors: [{ code, message }]`.

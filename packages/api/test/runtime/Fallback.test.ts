@@ -33,11 +33,11 @@ describe("Fallback", () => {
   it.effect("a provider failure moves to the next engine; answers come from one provider; attempts span both", () =>
     Effect.gen(function*() {
       const r = yield* Engine.decide(Triage, triageInput).pipe(Fallback.run(Fallback.make(typesafe(), openai())))
-      assert.strictEqual(r.deployment, "openai@2026-10-18")
+      assert.strictEqual(r.deployment, Deployment.key(Deployment.openai))
       const team = r.answers.team
       assert.isTrue(team.status === "answered" && team.value === "technical")
-      for (const a of Object.values(r.answers)) assert.strictEqual(a.origin.deployment, "openai@2026-10-18")
-      assert.deepStrictEqual(r.attempts.map((a) => [a.deployment, a.outcome]), [[Deployment.key(Deployment.typesafe), "failed"], ["openai@2026-10-18", "ok"]])
+      for (const a of Object.values(r.answers)) assert.strictEqual(a.origin.deployment, Deployment.key(Deployment.openai))
+      assert.deepStrictEqual(r.attempts.map((a) => [a.deployment, a.outcome]), [[Deployment.key(Deployment.typesafe), "failed"], [Deployment.key(Deployment.openai), "ok"]])
       assert.deepStrictEqual(yield* hosts, ["api.typesafe.ai", "api.openai.com"])
     }).pipe(Effect.provide(byHost({ "api.typesafe.ai": { status: 401, body: Fixture.json("typesafe-401") }, "api.openai.com": { status: 200, body: openaiTriage } }))))
 
@@ -87,7 +87,7 @@ describe("Fallback", () => {
         Fallback.run(Fallback.make(typesafe(), openai())),
         Effect.provide(basal())
       )
-      assert.strictEqual(r.deployment, "openai@2026-10-18")
+      assert.strictEqual(r.deployment, Deployment.key(Deployment.openai))
       assert.notInclude(yield* hosts, "localhost:8000")
     }).pipe(Effect.provide(byHost({ "api.typesafe.ai": { status: 529, body: "busy" }, "api.openai.com": { status: 200, body: openaiTriage }, "localhost:8000": { status: 200, body: typesafeTriage } }))))
 

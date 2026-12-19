@@ -34,24 +34,94 @@ export const obj = (entries: ReadonlyArray<readonly [string, Value]>): Ordered =
 /** @since 0.1.0 */
 export const isOrdered = (u: unknown): u is Ordered => typeof u === "object" && u !== null && OrderedTypeId in u
 
-const write = (v: Value, sortPlain: boolean): string => {
-  if (v === null) return "null"
-  switch (typeof v) {
-    case "string":
-      return JSON.stringify(v)
-    case "boolean":
-      return v ? "true" : "false"
-    case "number":
-      if (!Number.isFinite(v)) throw new TypeError(`Wire: non-finite number ${v} cannot be written as JSON`)
-      return JSON.stringify(v)
+const writeArray = (arr: ReadonlyArray<Value>, sortPlain: boolean, out: Array<string>): void => {
+  out.push("[")
+  for (let i = 0; i < arr.length; i++) {
+    if (i > 0) out.push(",")
+    writeTo(arr[i]!, sortPlain, out)
   }
-  if (Array.isArray(v)) return `[${v.map((x: Value) => write(x, sortPlain)).join(",")}]`
-  const entries = isOrdered(v)
-    ? v.entries
-    : sortPlain
-    ? Object.entries(v as Record<string, Value>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    : Object.entries(v as Record<string, Value>)
-  return `{${entries.map(([k, x]) => `${JSON.stringify(k)}:${write(x, sortPlain)}`).join(",")}}`
+  out.push("]")
+}
+
+const writeOrdered = (entries: ReadonlyArray<readonly [string, Value]>, sortPlain: boolean, out: Array<string>): void => {
+  out.push("{")
+  for (let i = 0; i < entries.length; i++) {
+    const [k, x] = entries[i]!
+    if (i > 0) out.push(",")
+    out.push(JSON.stringify(k), ":")
+    writeTo(x, sortPlain, out)
+  }
+  out.push("}")
+}
+
+const writeSortedObject = (rec: Record<string, Value>, out: Array<string>): void => {
+  out.push("{")
+  const keys = Object.keys(rec).sort()
+  let wrote = false
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]!
+    const x = rec[k]
+    if (x === undefined) continue
+    if (wrote) out.push(",")
+    wrote = true
+    out.push(JSON.stringify(k), ":")
+    writeTo(x, true, out)
+  }
+  out.push("}")
+}
+
+const writePlainObject = (rec: Record<string, Value>, out: Array<string>): void => {
+  out.push("{")
+  let wrote = false
+  for (const k in rec) {
+    if (!Object.hasOwn(rec, k)) continue
+    const x = rec[k]
+    if (x === undefined) continue
+    if (wrote) out.push(",")
+    wrote = true
+    out.push(JSON.stringify(k), ":")
+    writeTo(x, false, out)
+  }
+  out.push("}")
+}
+
+const writeTo = (v: Value, sortPlain: boolean, out: Array<string>): void => {
+  if (v === null) {
+    out.push("null")
+    return
+  }
+  if (typeof v === "string") {
+    out.push(JSON.stringify(v))
+    return
+  }
+  if (typeof v === "boolean") {
+    out.push(v ? "true" : "false")
+    return
+  }
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) throw new TypeError(`Wire: non-finite number ${v} cannot be written as JSON`)
+    out.push(JSON.stringify(v))
+    return
+  }
+  if (Array.isArray(v)) {
+    writeArray(v, sortPlain, out)
+    return
+  }
+  if (isOrdered(v)) {
+    writeOrdered(v.entries, sortPlain, out)
+    return
+  }
+  if (sortPlain) {
+    writeSortedObject(v as Record<string, Value>, out)
+  } else {
+    writePlainObject(v as Record<string, Value>, out)
+  }
+}
+
+const write = (v: Value, sortPlain: boolean): string => {
+  const out: Array<string> = []
+  writeTo(v, sortPlain, out)
+  return out.join("")
 }
 
 /**

@@ -7,49 +7,12 @@
 import { Schema } from "effect"
 import * as Deployment from "./deployments.ts"
 import * as Identity from "../domain/Identity.ts"
-import type { JsonObject } from "../wire/Json.ts"
 import * as Wire from "../wire/Wire.ts"
+import type { Catalog, Declaration, Feature, Overrides, Support, Values } from "./capability-types.ts"
 import { forModel as typesafeModel } from "./typesafe/capabilities.ts"
 import { sageFeatures } from "./levanto/features.ts"
 
-/** Capabilities used by planning, validation and retry. @since 0.1.0 */
-export type Values = Pick<Deployment.Snapshot,
-  | "grouping" | "groupingSource" | "primitives" | "structuredDescriptions"
-  | "structuredState" | "booleanCriteria" | "limits" | "tolerance"
-  | "toleranceSource" | "retryableStatuses">
-
-/** Unknown is distinct from unsupported. @since 0.1.0 */
-export type Support = "supported" | "unsupported" | "unknown"
-
-/**
- * Extensible feature metadata. Declaring provider support does not implement
- * an adapter. Missing feature names mean unknown, not unsupported.
- * @since 0.1.0
- */
-export interface Feature {
-  readonly support: Support
-  readonly adapterSupport: Support
-  readonly constraints?: JsonObject
-}
-
-/** One exact pair, with provenance; plain JSON suitable for metadata. @since 0.1.0 */
-export interface Declaration {
-  readonly provider: string
-  readonly model: string
-  readonly version: string
-  readonly capabilities: Values
-  readonly features: Readonly<Record<string, Feature>>
-  readonly sources: ReadonlyArray<string>
-  readonly verification: Deployment.Verification
-}
-
-/** Later entries override earlier entries for the same exact pair. @since 0.1.0 */
-export type Catalog = ReadonlyArray<Declaration>
-
-/** Limits merge by name; primitives replace the whole list. @since 0.1.0 */
-export type Overrides = Partial<Pick<Declaration, "version" | "sources" | "verification" | "features">> & {
-  readonly capabilities?: Partial<Omit<Values, "limits">> & { readonly limits?: Partial<Values["limits"]> }
-}
+export type { Catalog, Declaration, Feature, Overrides, Support, Values }
 
 const verification = Schema.Literals(["documented", "replay-tested", "live-tested", "unknown"])
 const positiveInteger = Schema.Number.check(Schema.isFinite(), Schema.isInt(), Schema.isGreaterThan(0))
@@ -89,7 +52,18 @@ export const CatalogSchema = Schema.Array(DeclarationSchema)
 export const decode = Schema.decodeUnknownResult(CatalogSchema, { onExcessProperty: "error" })
 
 /** Validate one declaration, including those constructed in code. @since 0.1.0 */
-export const check = Schema.decodeUnknownResult(DeclarationSchema, { onExcessProperty: "error" })
+const decodeOne = Schema.decodeUnknownResult(DeclarationSchema, { onExcessProperty: "error" })
+const checkCache = new WeakMap<object, ReturnType<typeof decodeOne>>()
+export const check = (input: unknown): ReturnType<typeof decodeOne> => {
+  if (typeof input === "object" && input !== null) {
+    const cached = checkCache.get(input)
+    if (cached !== undefined) return cached
+    const result = decodeOne(input)
+    if (result._tag === "Success") checkCache.set(input, result)
+    return result
+  }
+  return decodeOne(input)
+}
 
 /**
  * Explicitly declare a model using a deployment's capabilities as a starting
@@ -161,12 +135,24 @@ const models = (d: Deployment.Snapshot): ReadonlyArray<string> =>
  */
 export const builtIn: Catalog = [
   Deployment.typesafe, Deployment.levanto, Deployment.basal, Deployment.perplexity,
-  Deployment.openai, Deployment.respan, Deployment.clef, Deployment.clefFlash,
+  Deployment.openai, Deployment.gemini, Deployment.openrouter, Deployment.inception, Deployment.subq, Deployment.liquid, Deployment.microsoft, Deployment.respan, Deployment.respanSpan02, Deployment.clef, Deployment.clefFlash,
   Deployment.fastino, Deployment.jeff, Deployment.laya, Deployment.classifierDev
 ].flatMap((d) => models(d).map((model) => ({
   ...(d.provider === "typesafe" ? typesafeModel(d, declare(d, model)) : declare(d, model)),
   ...(d.codec === "clef-system-one" ? {
     features: { images: { support: "supported" as const, adapterSupport: "supported" as const, constraints: { placement: "before-state", maxImages: 4 } } }
+  } : {}),
+  ...(d.codec === "inception-system-one" ? {
+    features: { images: { support: "supported" as const, adapterSupport: "supported" as const, constraints: { maxImages: 16, maxImageBytes: 10 * 1024 * 1024 } } }
+  } : {}),
+  ...(d.codec === "liquid-system-one" ? {
+    features: { images: { support: "supported" as const, adapterSupport: "supported" as const } }
+  } : {}),
+  ...(d.codec === "openai-decisions" ? {
+    features: { images: { support: "supported" as const, adapterSupport: "supported" as const, constraints: { maxImages: 128 } } }
+  } : {}),
+  ...(d.codec === "gemini-decisions" ? {
+    features: { images: { support: "supported" as const, adapterSupport: "supported" as const, constraints: { maxBytes: 100 * 1024 * 1024 } } }
   } : {}),
   ...(d.provider === "levanto" ? {
     features: sageFeatures,
@@ -189,8 +175,14 @@ export const resolve = (d: Deployment.Snapshot, model: string, catalog: Catalog 
 }
 
 /** A content identity; object key order does not matter. @since 0.1.0 */
-export const fingerprint = (d: Declaration): string =>
-  `cap1:${Identity.sha256(Wire.canonical(JSON.parse(JSON.stringify(d))))}`
+const fingerprintCache = new WeakMap<Declaration, string>()
+export const fingerprint = (d: Declaration): string => {
+  const cached = fingerprintCache.get(d)
+  if (cached !== undefined) return cached
+  const value = `cap1:${Identity.sha256(Wire.canonical(d as unknown as Wire.Value))}`
+  fingerprintCache.set(d, value)
+  return value
+}
 
 /** Apply model capabilities while keeping deployment routing/auth. @since 0.1.0 */
 export const apply = (d: Deployment.Snapshot, entry: Declaration): Deployment.Snapshot => {

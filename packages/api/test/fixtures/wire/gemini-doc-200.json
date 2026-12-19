@@ -1,0 +1,42 @@
+{
+  "answers": {
+    "refund": {
+      "type": "noul",
+      "noul": 0.985,
+      "confidence": 0.985
+    },
+    "team": {
+      "type": "choice",
+      "choice": "billing",
+      "probabilities": {
+        "billing": 0.985,
+        "technical": 0.01,
+        "sales": 0.005
+      },
+      "confidence": 0.985
+    },
+    "urgency": {
+      "type": "score",
+      "score": 1.12,
+      "legend": {
+        "0": "Routine",
+        "1": "Soon",
+        "2": "Immediate"
+      },
+      "probabilities": {
+        "0": 0.03,
+        "1": 0.82,
+        "2": 0.15
+      },
+      "confidence": 0.73
+    }
+  },
+  "usage": {
+    "total_input_tokens": 128,
+    "total_output_tokens": 0,
+    "total_tokens": 128,
+    "input_tokens_by_modality": [
+      { "modality": "text", "tokens": 128 }
+    ]
+  }
+}

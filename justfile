@@ -23,6 +23,10 @@ test *args:
 # check + test: the gate for every step
 gate: ops::quality::gate
 
+# run speed and memory profiling benchmarks
+bench *args:
+    @just ops bench run "$@"
+
 # opt-in live tests against real provider APIs (uses .env; costs money)
 live *args:
     @just ops quality live "$@"

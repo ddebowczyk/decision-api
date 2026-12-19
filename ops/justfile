@@ -1,3 +1,5 @@
+# Run speed and memory profiling benchmarks.
+mod bench
 # Build the installable archive.
 mod package
 # Check types and exercise the library.

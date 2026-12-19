@@ -4,6 +4,74 @@ Each step names the destination part it moves toward ([00-destination.md](00-des
 
 ## Decisions
 
+### OpenRouter, Inception, Respan Span-02, SubQ Snap, Liquid AI, and Microsoft Foundry (2026-12-19)
+
+- Added six new hosted decision provider integrations tracked via `bd`:
+  - `Provider.openrouter` / `Deployment.openrouter` (`openrouter@2026-12-19`):
+    System One gateway at `https://openrouter.ai/api/v1/systemone` with
+    `OPENROUTER_API_KEY`, default `typesafe/jev-1.13`, and 12 pinned router
+    models. Live-verified against OpenRouter (`200`, `405 ms`, resolved
+    `typesafe/jev-1.13-20260917`); marked `live-tested`.
+  - `Provider.inception` / `Deployment.inception` (`inception@2026-12-19`,
+    `inception-system-one` codec): Mercury Decide at
+    `https://api.inceptionlabs.ai/v1/decisions` with `INCEPTION_API_KEY`,
+    255 choices, 10 score levels, 20 MiB body limit, and up to 16 inline
+    `image_url` parts in `state`. Live-verified for both triage (`941 ms`)
+    and inline image (`454 ms`); marked `live-tested`.
+  - `Provider.respan({ model: "span-02" })` / `Deployment.respanSpan02`
+    (`respan-span-02@2026-12-19`): System One endpoint at
+    `https://api.respan.ai/api/v1/decisions`. Live probe confirmed route and
+    model recognition (`401` requiring paid Respan credits); gated behind
+    `RESPAN_SPAN02_LIVE=1` and kept `documented`.
+  - `Provider.subq` / `Deployment.subq` (`subq@2026-12-19`): Subquadratic
+    `subq-snap-1.3` at `https://api.subq.ai/v1/systemone` (`SUBQ_API_KEY`,
+    256 questions, 2,500 choices, 10 score levels, 384K token window).
+    Live-verified (`200`, `975 ms`, resolved `subq-snap-1.3`, 179/0 tokens,
+    zero validation corrections); marked `live-tested`.
+  - `Provider.liquid` / `Deployment.liquid` (`liquid@2026-12-19`,
+    `liquid-system-one` codec): Liquid AI `d1` / `d1-ultra` at
+    `https://api.liquid.ai/decisions/v1/systemone` (`LIQUID_API_KEY`) with
+    top-level `images` data URLs; `documented`.
+  - `Provider.microsoft` / `Deployment.microsoft` (`microsoft@2026-12-19`):
+    Microsoft Foundry `microsoft-decision-1.1` / `1` at
+    `https://{resource}.services.ai.azure.com/providers/microsoft/v1/systemone`
+    (or custom `baseUrl`); `documented`.
+- Added unit tests for all six providers and added all six snapshots to
+  `WireIds.test.ts` option-order checks.
+
+### OpenAI Decisions GA updates and Google Gemini Decisions support (2026-12-19)
+
+- Updated `Deployment.openai` (`openai@2026-12-19`) and `OpenAiDecisions.codec`
+  (v2) for the GA OpenAI Decisions API (`gpt-6-luna`):
+  - Native structured JSON input via `input_json` (`{ type: "input_json", data }`)
+    for JSON objects and arrays of objects (up to 256 KiB compact UTF-8 JSON);
+    `structuredState: true` so object inputs no longer require `stringify-state`.
+  - Inline PNG/JPEG image input via `input_image` (`data:image/...` URLs),
+    declared in `Capabilities.builtIn` with `maxImages: 128` and preflight check.
+  - Updated GA bounds: `questionsPerCall: exact(400)`, `choices: exact(255)`,
+    `score: exact(10)`, `stateChars: exact(10_485_760)`.
+- Added Google Gemini Decisions API support (`Provider.gemini`,
+  `Deployment.gemini` at `gemini@2026-12-19`, `GeminiDecisions.codec` v1):
+  - Endpoint `POST https://generativelanguage.googleapis.com/v1beta/decisions`
+    with `x-goog-api-key` auth (`GEMINI_API_KEY` or `GOOGLE_API_KEY`).
+  - Pinned models `gemini-decision-2` (default) and `gemini-decision-1`,
+    independent grouping, `noul` (with optional `true_description` /
+    `false_description` criteria), `choice` (2..255), `score` (2..255),
+    `questionsPerCall: exact(1000)`, `requestTokens: exact(262_144)`, inline
+    images (`type: "image"`, `data`, `mime_type`, up to 100 MiB), and
+    `prompt_feedback.block_reason` mapped to per-question `Refused`.
+  - Preflight enforces non-empty input, `[A-Za-z0-9_-]{1,64}` question keys
+    (pointing to `wireIds: "neutral"`), and option key rules.
+  - `Transport` now extracts `x-goog-request-id` and formats Google API
+    `{ error: { code, status, message } }` bodies.
+- Verification: `just gate` passed (32 test files, 291 offline tests).
+  `just live test/live/providers.test.ts` passed 7/7 with `OPENAI_API_KEY`
+  (including live OpenAI `input_json` triage and live `input_image` visual
+  check, both `200`, 0 output tokens); `Deployment.openai` marked
+  `live-tested`. Gemini live tests (2) were skipped because neither
+  `GEMINI_API_KEY` nor `GOOGLE_API_KEY` is configured in `.env`;
+  `Deployment.gemini` remains `documented`.
+
 ### Static and runtime capabilities by provider + model (2026-11-03)
 
 - Added public `Capabilities` declarations, keyed by exact provider + model,

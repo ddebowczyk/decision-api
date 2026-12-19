@@ -166,6 +166,88 @@ const stringifyDescriptions = (q: Question.Any): Question.Any => {
   } as Question.Any
 }
 
+type FailFn = (reason: PlanErrorReason, message: string, hint: string) => Result.Result<never, PlanError>
+
+interface PreparedQuestions {
+  readonly structuredIds: ReadonlyArray<string>
+  readonly allQuestions: ReadonlyArray<{ readonly id: string; readonly question: Question.Any }>
+  readonly loweredById: ReadonlyMap<string, { readonly id: string; readonly question: Question.Any }>
+}
+
+const prepareQuestions = (
+  prepared: Decision.Prepared,
+  deployment: Deployment.Snapshot,
+  capabilities: Capabilities.Declaration,
+  wireIds: WireIds,
+  fail: FailFn
+): Result.Result<PreparedQuestions, PlanError> => {
+  const entries = prepared.definition.questions
+  const structuredIds: Array<string> = []
+  const allQuestions = new Array<{ readonly id: string; readonly question: Question.Any }>(entries.length)
+  const loweredById = new Map<string, { readonly id: string; readonly question: Question.Any }>()
+  for (let i = 0; i < entries.length; i++) {
+    const [id, q] = entries[i]!
+    if (q.kind === "box" && (deployment.codec !== "typesafe-system-one" ||
+      !RequestFeatures.available(capabilities, "box") || !prepared.images?.length)) {
+      return fail("unsupported", `question "${id}" requires an image and a Box-capable Jev model`, "Use Jev 1.14 with an image")
+    }
+    const problems = Deployment.fits(deployment, q)
+    if (problems.length > 0) return fail("unsupported", `question "${id}": ${problems.join("; ")}`, "Use a deployment that supports this question, or change the definition")
+    if (q.kind === "boolean" && (q as Question.BooleanQuestion).criteria !== undefined && !deployment.booleanCriteria) {
+      return fail("unsupported", `question "${id}": ${deployment.id} does not accept boolean criteria`, `Fold the criteria into the instructions of "${id}"`)
+    }
+    let loweredQ = q
+    if (!deployment.structuredDescriptions && hasStructured(q)) {
+      structuredIds.push(id)
+      loweredQ = stringifyDescriptions(q)
+    }
+    const entry = { id: wireIds === "neutral" ? `q${i}` : id, question: loweredQ }
+    allQuestions[i] = entry
+    loweredById.set(id, entry)
+  }
+  return Result.succeed({ structuredIds, allQuestions, loweredById })
+}
+
+const resolveGroups = (
+  def: Decision.Any,
+  deployment: Deployment.Snapshot,
+  allow: ReadonlySet<Lowering>,
+  lowerings: Array<AppliedLowering>,
+  fail: FailFn
+): Result.Result<{ readonly groups: ReadonlyArray<ReadonlyArray<Decision.Entry>>; readonly splittable: boolean }, PlanError> => {
+  if (deployment.grouping === "unknown") {
+    return fail("unknown-grouping", "question grouping semantics are unknown", "Use a snapshot whose grouping is documented or tested")
+  }
+  if (def.mode === "joint") {
+    if (deployment.grouping !== "joint") {
+      return fail("joint-unsupported", `${deployment.id} answers questions independently`, "Use a joint deployment such as Perplexity, or make the definition independent")
+    }
+    return Result.succeed({ groups: [def.questions], splittable: false })
+  }
+  if (deployment.grouping === "joint") {
+    if (!allow.has("split-for-isolation")) {
+      return fail("isolation-required", `${deployment.id} lets questions in one call see each other`, `Pass allow: ["split-for-isolation"] to send one question per call`)
+    }
+    lowerings.push({ name: "split-for-isolation", questionIds: def.questions.map(([id]) => id) })
+    return Result.succeed({ groups: def.questions.map((e) => [e]), splittable: false })
+  }
+  return Result.succeed({ groups: [def.questions], splittable: true })
+}
+
+const buildWarnings = (
+  out: ReadonlyArray<{ readonly context: ContextLimits.Check }>,
+  deployment: Deployment.Snapshot,
+  key: string
+): ReadonlyArray<string> => [
+  ...(out.some((call) => call.context.requestEstimate !== undefined)
+    ? ["Context sizing uses a UTF-8 byte heuristic and is not a provider token count"] : []),
+  ...(out.some((call) => call.context.imageTokensUnknown)
+    ? ["Image token cost is unknown and excluded from context estimates"] : []),
+  ...(deployment.mayTruncateState ? ["Provider may truncate text state when context is exceeded"] : []),
+  ...Object.entries(deployment.limits).filter(([, l]) => l === "unknown").map(([n]) => `${n} limit unknown for ${key}`),
+  ...(deployment.toleranceSource === "assumed" ? [`probability tolerance ${deployment.tolerance} is assumed for ${key}`] : [])
+]
+
 /**
  * Plan a prepared decision for a deployment.
  *
@@ -180,7 +262,7 @@ export const plan = (
   const key = Deployment.key(deployment)
   const allow = new Set(options.allow ?? [])
   const model = options.model ?? deployment.defaultModel
-  const fail = (reason: PlanErrorReason, message: string, hint: string) =>
+  const fail: FailFn = (reason, message, hint) =>
     Result.fail(new PlanError({ definition: def.name, deployment: key, reason, message: `${def.name} on ${key}: ${message}`, hint }))
   const lowerings: Array<AppliedLowering> = []
   const capabilities = Capabilities.resolve(deployment, model, options.capabilities)
@@ -189,42 +271,16 @@ export const plan = (
   if (Result.isFailure(checked)) return fail("provider-constraint", `invalid capabilities: ${checked.failure.message}`, "Validate metadata with Capabilities.decode and use positive integer limits")
   deployment = Capabilities.apply(deployment, capabilities)
 
-  // 1. Primitive support and bounds.
-  for (const [id, q] of def.questions) {
-    if (q.kind === "box" && (deployment.codec !== "typesafe-system-one" ||
-      !RequestFeatures.available(capabilities, "box") || !prepared.images?.length)) {
-      return fail("unsupported", `question "${id}" requires an image and a Box-capable Jev model`, "Use Jev 1.14 with an image")
-    }
-    const problems = Deployment.fits(deployment, q)
-    if (problems.length > 0) return fail("unsupported", `question "${id}": ${problems.join("; ")}`, "Use a deployment that supports this question, or change the definition")
-    if (q.kind === "boolean" && (q as Question.BooleanQuestion).criteria !== undefined && !deployment.booleanCriteria) {
-      return fail("unsupported", `question "${id}": ${deployment.id} does not accept boolean criteria`, `Fold the criteria into the instructions of "${id}"`)
-    }
-  }
+  // 1. Single-pass primitive bounds, structured-description detection, and question lowering.
+  const wireIds: WireIds = options.wireIds ?? "caller"
+  const preparedQuestions = prepareQuestions(prepared, deployment, capabilities, wireIds, fail)
+  if (Result.isFailure(preparedQuestions)) return Result.fail(preparedQuestions.failure)
+  const { structuredIds, allQuestions, loweredById } = preparedQuestions.success
 
   // 2. Semantic groups.
-  let groups: ReadonlyArray<ReadonlyArray<Decision.Entry>>
-  let splittable: boolean
-  if (deployment.grouping === "unknown") {
-    return fail("unknown-grouping", "question grouping semantics are unknown", "Use a snapshot whose grouping is documented or tested")
-  }
-  if (def.mode === "joint") {
-    if (deployment.grouping !== "joint") {
-      return fail("joint-unsupported", `${deployment.id} answers questions independently`, "Use a joint deployment such as Perplexity, or make the definition independent")
-    }
-    groups = [def.questions]
-    splittable = false
-  } else if (deployment.grouping === "joint") {
-    if (!allow.has("split-for-isolation")) {
-      return fail("isolation-required", `${deployment.id} lets questions in one call see each other`, `Pass allow: ["split-for-isolation"] to send one question per call`)
-    }
-    groups = def.questions.map((e) => [e])
-    splittable = false
-    lowerings.push({ name: "split-for-isolation", questionIds: def.questions.map(([id]) => id) })
-  } else {
-    groups = [def.questions]
-    splittable = true
-  }
+  const resolvedGroups = resolveGroups(def, deployment, allow, lowerings, fail)
+  if (Result.isFailure(resolvedGroups)) return Result.fail(resolvedGroups.failure)
+  const { groups, splittable } = resolvedGroups.success
 
   // 3. Lowerings.
   let state: Json = prepared.input
@@ -235,17 +291,12 @@ export const plan = (
     state = Wire.stringify(state)
     lowerings.push({ name: "stringify-state", questionIds: [] })
   }
-  const structured = deployment.structuredDescriptions ? [] : def.questions.filter(([, q]) => hasStructured(q)).map(([id]) => id)
-  if (structured.length > 0) {
+  if (structuredIds.length > 0) {
     if (!allow.has("stringify-description")) {
-      return fail("lowering-required", `${deployment.id} accepts only text descriptions (questions ${structured.join(", ")})`, `Pass allow: ["stringify-description"] to send them as JSON text`)
+      return fail("lowering-required", `${deployment.id} accepts only text descriptions (questions ${structuredIds.join(", ")})`, `Pass allow: ["stringify-description"] to send them as JSON text`)
     }
-    lowerings.push({ name: "stringify-description", questionIds: structured })
+    lowerings.push({ name: "stringify-description", questionIds: structuredIds })
   }
-  const wireIds: WireIds = options.wireIds ?? "caller"
-  const position = new Map(def.questions.map(([id], i) => [id, i] as const))
-  const wireId = (id: string): string => (wireIds === "neutral" ? `q${position.get(id)!}` : id)
-  const lowered = (e: Decision.Entry): Decision.Entry => [wireId(e[0]), structured.includes(e[0]) ? stringifyDescriptions(e[1]) : e[1]]
 
   // 4. Partition and encode; check each final call.
   const codec = codecFor(deployment)
@@ -254,8 +305,10 @@ export const plan = (
   const { spec: features, headers, summary: request } = selected.success
   const base = { model, state, ...features }
   const questions = (entries: ReadonlyArray<Decision.Entry>) =>
-    entries.map(lowered).map(([id, question]) => ({ id, question }))
-  const constraints = codec.preflight?.({ ...base, questions: questions(def.questions) }) ?? []
+    entries === def.questions
+      ? allQuestions
+      : entries.map(([id]) => loweredById.get(id)!)
+  const constraints = codec.preflight?.({ ...base, questions: allQuestions }) ?? []
   if (constraints.length > 0) {
     return fail("provider-constraint", constraints.map((c) => c.problem).join("; "), [...new Set(constraints.map((c) => c.hint))].join("; "))
   }
@@ -277,15 +330,6 @@ export const plan = (
     ...(hasRequest ? { request } : {}),
     lowerings: [...lowerings.map((l) => l.name), ...(wireIds === "neutral" ? ["neutral-ids"] : [])]
   })
-  const warnings = [
-    ...(out.some((call) => call.context.requestEstimate !== undefined)
-      ? ["Context sizing uses a UTF-8 byte heuristic and is not a provider token count"] : []),
-    ...(out.some((call) => call.context.imageTokensUnknown)
-      ? ["Image token cost is unknown and excluded from context estimates"] : []),
-    ...(deployment.mayTruncateState ? ["Provider may truncate text state when context is exceeded"] : []),
-    ...Object.entries(deployment.limits).filter(([, l]) => l === "unknown").map(([n]) => `${n} limit unknown for ${key}`),
-    ...(deployment.toleranceSource === "assumed" ? [`probability tolerance ${deployment.tolerance} is assumed for ${key}`] : [])
-  ]
   return Result.succeed({
     _tag: "DecisionPlan",
     capabilities,
@@ -301,7 +345,7 @@ export const plan = (
     wireIds,
     calls: out.map((c, index) => ({ ...c, index, callId: `call-${Identity.sha256(`${fingerprint}:${index}`).slice(0, 12)}-${index}` })),
     fingerprint,
-    warnings
+    warnings: buildWarnings(out, deployment, key)
   })
 }
 

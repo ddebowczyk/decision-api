@@ -1,4 +1,4 @@
-import type { Feature } from "../Capabilities.ts"
+import type { Feature } from "../capability-types.ts"
 
 // These declarations describe provider features beyond today's portable codec.
 export const sageFeatures: Readonly<Record<string, Feature>> = Object.fromEntries([

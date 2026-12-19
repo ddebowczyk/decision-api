@@ -7,8 +7,17 @@
  *
  * @since 0.1.0
  */
-import type * as Decision from "./Decision.ts"
+import type * as Question from "./Question.ts"
 import * as Wire from "../wire/Wire.ts"
+
+const utf8 = new TextEncoder()
+
+export interface DefinitionLike {
+  readonly name: string
+  readonly revision: string
+  readonly mode: string
+  readonly questions: ReadonlyArray<readonly [string, Question.Any]>
+}
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -30,7 +39,7 @@ const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n))
  * @since 0.1.0
  */
 export const sha256 = (text: string): string => {
-  const data = new TextEncoder().encode(text)
+  const data = utf8.encode(text)
   const bitLength = data.length * 8
   const padded = new Uint8Array(((data.length + 9 + 63) >> 6) << 6)
   padded.set(data)
@@ -89,7 +98,7 @@ const plain = (u: unknown): Wire.Value => {
  *
  * @since 0.1.0
  */
-export const definition = (d: Decision.Any): string =>
+export const definition = (d: DefinitionLike): string =>
   tagged("def1", {
     name: d.name,
     revision: d.revision,

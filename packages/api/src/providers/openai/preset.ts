@@ -3,8 +3,8 @@ import * as Deployment from "./deployment.ts"
 import { make, type Options, type Provider } from "../core.ts"
 
 /**
- * OpenAI Decisions. Key from `OPENAI_API_KEY`. Object input needs
- * `allow: ["stringify-state"]`.
+ * OpenAI Decisions (`gpt-6-luna`). Key from `OPENAI_API_KEY`. Accepts string,
+ * structured JSON object/array-of-objects (`input_json`), and image inputs.
  *
  * @since 0.1.0
  */
