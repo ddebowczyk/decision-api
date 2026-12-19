@@ -1,0 +1,10 @@
+{
+  "maxPerItemRatio": 2.5,
+  "maxRetainedKb": 256,
+  "pairs": [
+    { "name": "plan:gemini-questions", "small": 100, "large": 1000, "iterations": 30, "warmup": 5 },
+    { "name": "plan:openai-questions", "small": 40, "large": 400, "iterations": 40, "warmup": 5 },
+    { "name": "decode:systemone-choices", "small": 250, "large": 2500, "iterations": 40, "warmup": 5 },
+    { "name": "validate:choices", "small": 250, "large": 2500, "iterations": 100, "warmup": 10 }
+  ]
+}

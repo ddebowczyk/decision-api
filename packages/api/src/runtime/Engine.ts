@@ -6,7 +6,7 @@
  *
  * @since 0.1.0
  */
-import { Clock, type Config, Context, Data, Duration, Effect, Layer, Metric, Redacted, Ref, Result, Schedule } from "effect"
+import { Clock, type Config, Context, Data, Duration, Effect, Layer, Metric, Redacted, Reducer, Ref, Result, Schedule, Struct } from "effect"
 import * as AiError from "effect/ai/AiError"
 import type { HttpClient } from "effect/http"
 import type * as Answer from "../domain/Answer.ts"
@@ -70,8 +70,24 @@ export interface Service {
  */
 export class Engine extends Context.Service<Engine, Service>()("@decisions/api/Engine") {}
 
-const sumKnown = (xs: ReadonlyArray<number | undefined>): number | undefined =>
-  xs.some((x) => x === undefined) ? undefined : xs.reduce<number>((a, b) => a + b!, 0)
+const KnownSumReducer = Reducer.make<number | undefined>(
+  (a, b) => (a === undefined || b === undefined ? undefined : a + b),
+  0
+)
+
+/**
+ * Monoid reducer summing token usage across calls; unknown (`undefined`) is
+ * absorbing.
+ *
+ * @since 0.4.0
+ */
+export const UsageReducer: Reducer.Reducer<{
+  readonly inputTokens: number | undefined
+  readonly outputTokens: number | undefined
+}> = Struct.makeReducer({
+  inputTokens: KnownSumReducer,
+  outputTokens: KnownSumReducer
+})
 
 const invalidOutput = (deployment: Deployment.Snapshot, description: string) =>
   AiError.make({ module: deployment.provider, method: "decide", reason: new AiError.InvalidOutputError({ description }) })
@@ -234,10 +250,7 @@ export const make = (provider: Provider.Provider) =>
           deployment: key,
           model: p.model,
           answers,
-          usage: {
-            inputTokens: sumKnown(results.map((r) => r.decoded.usage.inputTokens)),
-            outputTokens: sumKnown(results.map((r) => r.decoded.usage.outputTokens))
-          },
+          usage: UsageReducer.combineAll(results.map((r) => r.decoded.usage)),
           attempts
         }
         yield* Effect.logDebug("decision executed")

@@ -12,3 +12,7 @@ run *args:
 # Emit machine-readable JSON benchmark results (optional substring filter).
 json *args:
     node --expose-gc bench.ts --json "$@"
+
+# Run §9 scaling and soak check (fails on super-linear growth or heap retention).
+soak *args:
+    node --expose-gc soak.ts "$@"

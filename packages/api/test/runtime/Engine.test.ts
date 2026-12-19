@@ -190,5 +190,27 @@ describe("Engine plan and layer", () => {
       Effect.provide(engine(Provider.typesafe(), [{ status: 500 }])),
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { TYPESAFE_API_KEY: "from-env" } })))
     ))
+
+  it("UsageReducer satisfies monoid identity and associativity laws", () => {
+    const samples = [
+      { inputTokens: 0, outputTokens: 0 },
+      { inputTokens: 12, outputTokens: 3 },
+      { inputTokens: undefined, outputTokens: 5 },
+      { inputTokens: 7, outputTokens: undefined }
+    ] as const
+    const id = Engine.UsageReducer.initialValue
+    for (const a of samples) {
+      assert.deepStrictEqual(Engine.UsageReducer.combine(id, a), a)
+      assert.deepStrictEqual(Engine.UsageReducer.combine(a, id), a)
+      for (const b of samples) {
+        for (const c of samples) {
+          assert.deepStrictEqual(
+            Engine.UsageReducer.combine(Engine.UsageReducer.combine(a, b), c),
+            Engine.UsageReducer.combine(a, Engine.UsageReducer.combine(b, c))
+          )
+        }
+      }
+    }
+  })
 })
 
