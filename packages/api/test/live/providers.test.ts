@@ -41,10 +41,10 @@ describe.runIf(has("TYPESAFE_API_KEY"))("TypeSafe live", () => {
       const r = yield* Engine.decide(Triage, triageInput)
       report("typesafe", r)
       expectAllAnswered(r)
-      assert.match(r.answers.team.origin.resolvedModel ?? "", /^jev-1\./)
+      assert.strictEqual(r.answers.team.origin.resolvedModel, Deployment.typesafe.defaultModel)
       assert.isNotNull(r.attempts[0]?.requestId ?? null)
       assert.isDefined(r.usage.inputTokens)
-    }).pipe(Effect.provide(live(Provider.typesafe({ model: "jev-latest" })))))
+    }).pipe(Effect.provide(live(Provider.typesafe()))))
 
   it.live("a bad key is an AuthenticationError with the provider's message", () =>
     Effect.gen(function*() {

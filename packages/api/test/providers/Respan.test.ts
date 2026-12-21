@@ -154,3 +154,21 @@ describe("Engine on RESPAN", () => {
       )
     ))
 })
+
+describe("Respan.codec with ids named like object members", () => {
+  const ids = ["rude", "constructor", "toString", "__proto__"]
+  const spec: Codec.CallSpec = { ...doc, questions: ids.map((id) => ({ id, question: Q.boolean("Yes?") })) }
+  const result = (id: string) => ({ id, p_present: 0.9, p_absent: 0.1, p_not_observable: 0 })
+  const tags = (found: ReadonlyArray<string>) => {
+    const { answers } = Result.getOrThrow(Respan.codec.decode(spec, { model: "span-01", results: found.map(result) }))
+    return ids.map((id) => answers.get(id)?._tag)
+  }
+
+  it("a missing result is a missing answer, and siblings still decode", () => {
+    assert.deepStrictEqual(tags(["rude"]), ["Candidate", undefined, undefined, undefined])
+  })
+
+  it("a result that is there is found", () => {
+    assert.deepStrictEqual(tags(ids), ids.map(() => "Candidate"))
+  })
+})

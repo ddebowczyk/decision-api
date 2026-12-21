@@ -7,9 +7,11 @@ import { Triage, triageInput } from "../fixtures/triage.ts"
 
 describe("OpenRouter provider", () => {
   const key = Redacted.make("test-or-key")
+  /** The gateway reports a dated build of the model it was asked for. */
+  const resolved = `${Deployment.openrouter.defaultModel}-20261216`
 
   it("declares default and pinned router models in builtIn capabilities", () => {
-    for (const model of ["typesafe/jev-1.13", "inception/mercury-decide", "liquid/d1", "microsoft/microsoft-decision-1"]) {
+    for (const model of Deployment.models(Deployment.openrouter)) {
       assert.isDefined(Capabilities.get(Capabilities.builtIn, "openrouter", model), model)
     }
     assert.strictEqual(Deployment.openrouter.path, "/v1/systemone")
@@ -22,10 +24,10 @@ describe("OpenRouter provider", () => {
       assert.strictEqual(req!.url, "https://openrouter.ai/api/v1/systemone")
       assert.strictEqual(req!.headers["authorization"], "<redacted>")
       const sent = JSON.parse(req!.body!)
-      assert.strictEqual(sent.model, "typesafe/jev-1.13")
+      assert.strictEqual(sent.model, Deployment.openrouter.defaultModel)
       assert.deepStrictEqual(sent.state, triageInput)
       assert.strictEqual(r.answers.refund.status, "answered")
-      assert.strictEqual(r.answers.refund.origin.resolvedModel, "typesafe/jev-1.13-20260917")
+      assert.strictEqual(r.answers.refund.origin.resolvedModel, resolved)
       assert.strictEqual(r.usage?.inputTokens, 275)
       assert.strictEqual(r.usage?.outputTokens, 20)
     }).pipe(
@@ -35,7 +37,7 @@ describe("OpenRouter provider", () => {
             status: 200,
             body: {
               id: "gen-dec-1",
-              model: "typesafe/jev-1.13-20260917",
+              model: resolved,
               provider: "TypeSafe",
               answers: {
                 refund: { type: "noul", noul: 0.98 },

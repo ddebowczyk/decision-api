@@ -81,7 +81,34 @@ export interface ScoreQuestion<Lv extends string> extends Question<"score", numb
   readonly levels: ReadonlyArray<Option<Lv>>
 }
 
-export const box = (instructions: Description): Question<"box", Box, Evidence.Spatial> =>
+/** Locate something in an image. @since 0.4.0 */
+export interface BoxQuestion extends Question<"box", Box, Evidence.Spatial> {}
+
+type Known = BoxQuestion | BooleanQuestion | ChoiceQuestion<string> | ScoreQuestion<string>
+
+/**
+ * Fold a question by kind, each case seeing its own shape. `other` takes the
+ * kinds a case does not name, including extension kinds.
+ *
+ * @since 0.5.0
+ */
+export const match = <A>(q: Any, cases: {
+  readonly box?: (q: BoxQuestion) => A
+  readonly boolean: (q: BooleanQuestion) => A
+  readonly choice: (q: ChoiceQuestion<string>) => A
+  readonly score: (q: ScoreQuestion<string>) => A
+  readonly other: (q: Any) => A
+}): A => {
+  // Plain narrowing, not a `Match` pipeline: this runs several times per
+  // question, and building matchers doubled planning time at 1000 questions.
+  const known = q as Known
+  if (known.kind === "boolean") return cases.boolean(known)
+  if (known.kind === "choice") return cases.choice(known)
+  if (known.kind === "score") return cases.score(known)
+  return known.kind === "box" && cases.box !== undefined ? cases.box(known) : cases.other(q)
+}
+
+export const box = (instructions: Description): BoxQuestion =>
   ({ kind: "box", version: "1", instructions })
 
 /** An option given as a bare label or a `[label, description]` pair. */
@@ -136,10 +163,45 @@ export const score = <const Lv extends string>(
  *
  * @since 0.1.0
  */
-export const outcomes = (q: Any): ReadonlyArray<string> => {
-  const r = q as { readonly options?: ReadonlyArray<Option<string>>; readonly levels?: ReadonlyArray<Option<string>> }
-  if (q.kind === "boolean") return ["true", "false"]
-  if (r.options) return r.options.map((o) => o.label)
-  if (r.levels) return r.levels.map((o) => o.label)
-  return []
+export const outcomes = (q: Any): ReadonlyArray<string> =>
+  match<ReadonlyArray<string>>(q, {
+    boolean: () => BOOLEAN_OUTCOMES,
+    choice: ({ options }) => options.map((o) => o.label),
+    score: ({ levels }) => levels.map((l) => l.label),
+    other: () => []
+  })
+
+const BOOLEAN_OUTCOMES: ReadonlyArray<Evidence.BooleanOutcome> = ["true", "false"]
+
+const mapCriteria = (criteria: NonNullable<BooleanQuestion["criteria"]>, f: (d: Description) => Description) => ({
+  ...(criteria.true === undefined ? {} : { true: f(criteria.true) }),
+  ...(criteria.false === undefined ? {} : { false: f(criteria.false) })
+})
+
+/**
+ * The question with every description passed through `f`: instructions,
+ * options, levels and boolean criteria.
+ *
+ * @since 0.5.0
+ */
+export const mapDescriptions = (q: Any, f: (d: Description) => Description): Any => {
+  const instructions = f(q.instructions)
+  const labelled = <L extends string>(o: Option<L>): Option<L> => ({ label: o.label, description: o.description === null ? null : f(o.description) })
+  return match<Any>(q, {
+    boolean: (b) => ({ ...b, instructions, criteria: b.criteria === undefined ? undefined : mapCriteria(b.criteria, f) }),
+    choice: (c) => ({ ...c, instructions, options: c.options.map(labelled) }),
+    score: (s) => ({ ...s, instructions, levels: s.levels.map(labelled) }),
+    other: (o) => ({ ...o, instructions })
+  })
 }
+
+const isStructured = (d: Description | null | undefined): boolean => d !== null && d !== undefined && typeof d !== "string"
+
+/** Whether any instruction, option, level or criterion is JSON rather than text. @since 0.5.0 */
+export const hasStructuredDescription = (q: Any): boolean =>
+  isStructured(q.instructions) || match(q, {
+    boolean: ({ criteria }) => isStructured(criteria?.true) || isStructured(criteria?.false),
+    choice: ({ options }) => options.some((o) => isStructured(o.description)),
+    score: ({ levels }) => levels.some((l) => isStructured(l.description)),
+    other: () => false
+  })

@@ -1,3 +1,5 @@
+import { Option, Schema } from "effect"
+
 /** Bounding box edges as fractions of the image dimensions. */
 export interface Box {
   readonly top: number
@@ -6,12 +8,9 @@ export interface Box {
   readonly right: number
 }
 
-export const decode = (value: unknown): Box | undefined => {
-  if (typeof value !== "object" || value === null) return undefined
-  const { top, bottom, left, right } = value as Partial<Box>
-  const edge = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1
-  if (edge(top) && edge(bottom) && edge(left) && edge(right) && top < bottom && left < right) {
-    return { top, bottom, left, right }
-  }
-  return undefined
-}
+const Edge = Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1))
+const decodeEdges = Schema.decodeUnknownOption(Schema.Struct({ top: Edge, bottom: Edge, left: Edge, right: Edge }))
+
+/** A box whose edges are in order and inside the image. */
+export const decode = (value: unknown): Option.Option<Box> =>
+  Option.filter(decodeEdges(value), (b) => b.top < b.bottom && b.left < b.right)

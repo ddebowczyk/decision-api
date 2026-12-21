@@ -5,7 +5,8 @@
  *
  * @since 0.1.0
  */
-import { Clock, Context, Duration, Effect, Ref, Schema } from "effect"
+import { Clock, Context, Duration, Effect, Option, Ref, Schema } from "effect"
+import { releaseFrames } from "../domain/ErrorFrames.ts"
 
 /**
  * The scope's budget ran out. Terminal: never retried, never a reason to fall
@@ -46,16 +47,18 @@ export const limit = (options: { readonly attempts?: number | undefined; readonl
 <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E | BudgetExhausted, R> =>
   Effect.gen(function*() {
     const outer = yield* Budget
+    const now = yield* Clock.currentTimeMillis
     const used = yield* Ref.make(0)
-    const within = options.within === undefined ? undefined : Duration.fromInputUnsafe(options.within)
-    const deadline = within === undefined ? undefined : (yield* Clock.currentTimeMillis) + Duration.toMillis(within)
+    const { attempts = Number.POSITIVE_INFINITY } = options
+    const within = Option.map(Option.fromUndefinedOr(options.within), Duration.fromInputUnsafe)
+    const deadline = Option.map(within, (d) => now + Duration.toMillis(d))
     const inner: Service = {
       reserveAttempt: Effect.gen(function*() {
         const n = yield* Ref.updateAndGet(used, (x) => x + 1)
-        if (options.attempts !== undefined && n > options.attempts) {
+        if (n > attempts) {
           return yield* new BudgetExhausted({
             kind: "attempts",
-            message: `attempt budget of ${options.attempts} used up`,
+            message: `attempt budget of ${attempts} used up`,
             hint: "Raise Budget.limit({ attempts }) or lower provider retry.times",
             lastError: undefined
           })
@@ -63,24 +66,28 @@ export const limit = (options: { readonly attempts?: number | undefined; readonl
         yield* outer.reserveAttempt
       }),
       remainingMillis: Effect.gen(function*() {
-        const mine = deadline === undefined ? undefined : deadline - (yield* Clock.currentTimeMillis)
-        const theirs = yield* outer.remainingMillis
-        return mine === undefined ? theirs : theirs === undefined ? mine : Math.min(mine, theirs)
+        const current = yield* Clock.currentTimeMillis
+        const mine = Option.map(deadline, (at) => at - current)
+        const theirs = Option.fromUndefinedOr(yield* outer.remainingMillis)
+        return Option.getOrUndefined(Option.reduceCompact([mine, theirs], Option.none<number>(), (least, x) =>
+          Option.some(Math.min(Option.getOrElse(least, () => x), x))))
       })
     }
     const run = Effect.provideService(self, Budget, inner)
-    return yield* within === undefined ? run : run.pipe(
-      Effect.timeoutOrElse({
-        duration: within,
-        orElse: () =>
-          Effect.fail(
-            new BudgetExhausted({
-              kind: "deadline",
-              message: `deadline of ${Duration.format(within)} reached`,
-              hint: "Raise Budget.limit({ within }) or lower provider timeout",
-              lastError: undefined
-            })
-          )
-      })
-    )
-  })
+    return yield* Option.match(within, {
+      onNone: () => run,
+      onSome: (duration) =>
+        Effect.timeoutOrElse(run, {
+          duration,
+          orElse: () =>
+            Effect.fail(
+              new BudgetExhausted({
+                kind: "deadline",
+                message: `deadline of ${Duration.format(duration)} reached`,
+                hint: "Raise Budget.limit({ within }) or lower provider timeout",
+                lastError: undefined
+              })
+            )
+        })
+    })
+  }).pipe(releaseFrames)

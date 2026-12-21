@@ -1,10 +1,11 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Result, Schema } from "effect"
+import { Effect, Layer, Redacted, Result, Schema } from "effect"
 import * as AiError from "effect/ai/AiError"
 import * as UpDecision from "effect/ai/Decision"
 import * as DecisionModel from "effect/ai/DecisionModel"
-import { Bridge } from "../../src/index.ts"
-import { FakeEngine } from "../../src/testing/index.ts"
+import { Bridge, Engine } from "../../src/index.ts"
+import { Provider } from "../../src/providers/index.ts"
+import { FakeEngine, ScriptedHttp } from "../../src/testing/index.ts"
 
 const Up = UpDecision.make({
   input: Schema.Struct({ text: Schema.String }),
@@ -76,4 +77,25 @@ describe("Bridge.layerDecisionModel", () => {
         fail: AiError.make({ module: "fake", method: "decide", reason: new AiError.RateLimitError({}) })
       })))
     )))
+})
+
+describe("the state given to the bridge", () => {
+  it.live("is sent as it was when the decision began", () => {
+    const state = { messages: ["one"] }
+    const Open = UpDecision.make({ input: Schema.Json, decisions: { a: UpDecision.probability({ instructions: "A?" }) } })
+    const provider = Provider.typesafe({ apiKey: Redacted.make("k"), retry: { base: "1 millis", max: "1 millis" } })
+    const change = () => {
+      state.messages.push("LATER")
+      return { status: 429 }
+    }
+    return Effect.gen(function*() {
+      yield* Effect.exit(DecisionModel.decide(Open, { input: state }))
+      const bodies = (yield* ScriptedHttp.Requests.use((r) => r.all)).map(({ body }) => body ?? "")
+      assert.isAbove(bodies.length, 1)
+      for (const body of bodies) assert.notInclude(body, "LATER")
+    }).pipe(Effect.provide(Bridge.layerDecisionModel.pipe(
+      Layer.provide(Engine.layerFor(provider)),
+      Layer.provideMerge(ScriptedHttp.layer([change, { status: 200, body: { answers: {} } }]))
+    )))
+  })
 })

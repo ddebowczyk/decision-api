@@ -4,7 +4,10 @@
  *
  * @since 0.1.0
  */
+import { Option, Predicate, Record } from "effect"
 import * as AiError from "effect/ai/AiError"
+import aiHints from "../catalog/error-hints.json" with { type: "json" }
+import * as Transport from "./Transport.ts"
 
 /** @since 0.1.0 */
 export interface Explanation {
@@ -15,16 +18,17 @@ export interface Explanation {
   readonly retryable: boolean
 }
 
-const AI_HINTS: Readonly<Record<string, string>> = {
-  AuthenticationError: "Check the provider key (TYPESAFE_API_KEY, PERPLEXITY_API_KEY, OPENAI_API_KEY) or pass apiKey to the Provider",
-  RateLimitError: "Slow down; the engine retries with Retry-After. Raise provider retry.times or Budget.limit if this persists",
-  QuotaExhaustedError: "The account is out of quota; add a fallback engine or top up",
-  InvalidRequestError: "The provider rejected the request: check the model name and the message; Planner.preview shows what is sent",
-  InternalProviderError: "The provider failed; it is retried when the deployment documents the status as transient. Add a fallback",
-  NetworkError: "No response; check connectivity, baseUrl and the provider timeout",
-  InvalidOutputError: "The provider's response could not be used; the ledger entry has the request id to report",
-  UnknownError: "Unexpected provider response; the ledger entry has the status and request id"
+const hints: Readonly<Record<string, string>> = aiHints
+
+/** How to act on each `AiError` reason; the texts are in `catalog/error-hints.json`. */
+const hintFor = (reason: string): string => Option.getOrElse(Record.get(hints, reason), () => "See the provider message")
+
+const textField = (error: unknown, key: "_tag" | "message" | "hint" | "kind"): string | undefined => {
+  const value = Predicate.hasProperty(error, key) ? error[key] : undefined
+  return typeof value === "string" ? value : undefined
 }
+
+const BUG = "Unexpected failure; this is likely a bug"
 
 /**
  * Explain any failure from this library or a provider.
@@ -36,18 +40,13 @@ const AI_HINTS: Readonly<Record<string, string>> = {
  */
 export const explain = (error: unknown): Explanation => {
   if (AiError.isAiError(error)) {
-    const tag = error.reason._tag
-    return { tag: `AiError.${tag}`, message: error.message, hint: AI_HINTS[tag] ?? "See the provider message", retryable: error.isRetryable }
+    const { _tag } = error.reason
+    return { tag: `AiError.${_tag}`, message: error.message, hint: hintFor(_tag), retryable: error.isRetryable }
   }
-  if (typeof error === "object" && error !== null) {
-    const e = error as { readonly _tag?: unknown; readonly message?: unknown; readonly hint?: unknown }
-    const message = typeof e.message === "string" ? e.message : String(error)
-    if (typeof e._tag === "string") {
-      return { tag: e._tag, message, hint: typeof e.hint === "string" ? e.hint : "See the message", retryable: false }
-    }
-    if (error instanceof Error) return { tag: error.name, message, hint: "Unexpected failure; this is likely a bug", retryable: false }
-  }
-  return { tag: "Unknown", message: String(error), hint: "Unexpected failure; this is likely a bug", retryable: false }
+  const tag = textField(error, "_tag")
+  const message = textField(error, "message") ?? String(error)
+  if (tag !== undefined) return { tag, message, hint: textField(error, "hint") ?? "See the message", retryable: false }
+  return { tag: error instanceof Error ? error.name : "Unknown", message, hint: BUG, retryable: false }
 }
 
 /**
@@ -81,7 +80,17 @@ export interface Classification {
   readonly budget?: "attempts" | "deadline" | undefined
 }
 
-const CONFIGURATION = new Set(["ConfigError", "ProviderError", "DefinitionError"])
+const misconfigured = { kind: "misconfigured", source: "configuration" } as const
+
+const CAUSES: Readonly<Record<string, Pick<Classification, "kind" | "source">>> = {
+  BudgetExhausted: { kind: "exhausted", source: "budget" },
+  PlanError: { kind: "rejected", source: "plan" },
+  PreparationError: { kind: "rejected", source: "preparation" },
+  ConfigError: misconfigured,
+  ProviderError: misconfigured,
+  DefinitionError: misconfigured,
+  DeploymentDataError: misconfigured
+}
 
 /**
  * Classify any failure of `Engine.decide`, `Engine.execute`, a fallback chain
@@ -93,20 +102,18 @@ const CONFIGURATION = new Set(["ConfigError", "ProviderError", "DefinitionError"
  * @since 0.2.0
  */
 export const classify = (error: unknown): Classification => {
-  const { tag, message } = explain(error)
+  const { message, retryable, tag } = explain(error)
   if (AiError.isAiError(error)) {
-    const s = (error.reason as { readonly metadata?: { readonly status?: unknown } }).metadata?.status
-    const retryable = error.isRetryable
-    return { kind: retryable ? "unavailable" : "rejected", source: "provider", tag, message, status: typeof s === "number" ? s : null, retryable }
+    return { kind: retryable ? "unavailable" : "rejected", source: "provider", tag, message, status: Transport.statusOf(error) ?? null, retryable }
   }
-  const t = typeof error === "object" && error !== null ? (error as { readonly _tag?: unknown })._tag : undefined
-  const base = { tag, message, status: null, retryable: false } as const
-  if (t === "BudgetExhausted") {
-    const kind = (error as { readonly kind?: unknown }).kind
-    return { ...base, kind: "exhausted", source: "budget", budget: kind === "deadline" ? "deadline" : "attempts" }
+  const { kind, source } = Option.getOrElse(Record.get(CAUSES, tag), () => ({ kind: "rejected", source: "unknown" }) as const)
+  return {
+    kind,
+    source,
+    tag,
+    message,
+    status: null,
+    retryable: false,
+    ...(kind === "exhausted" ? { budget: textField(error, "kind") === "deadline" ? "deadline" : "attempts" } as const : {})
   }
-  if (t === "PlanError") return { ...base, kind: "rejected", source: "plan" }
-  if (t === "PreparationError") return { ...base, kind: "rejected", source: "preparation" }
-  if (typeof t === "string" && CONFIGURATION.has(t)) return { ...base, kind: "misconfigured", source: "configuration" }
-  return { ...base, kind: "rejected", source: "unknown" }
 }

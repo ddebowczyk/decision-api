@@ -1,0 +1,6 @@
+{
+  "id": "jeff-isolated",
+  "description": "Jeff on a server run with `JEFF_ISOLATE=all` (as typed-decision-lab does): every question has its own pass, so questions are independent.",
+  "extends": "jeff",
+  "grouping": "independent"
+}

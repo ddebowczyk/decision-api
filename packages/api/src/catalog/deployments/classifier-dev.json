@@ -1,0 +1,32 @@
+{
+  "id": "classifier-dev",
+  "description": "Classifier.dev, hosted (`/v1/classify`, dimensions mode, tier `fast`). Keyless with free per-IP limits; a key raises them. Every question is a single-label choice over rendered labels (see `ClassifierDev`); Jev answers dimensions independently. Text input only, at most 32,000 characters (longer is paid long context). Scores may be rounded to two decimals. `model` is the Classifier.dev model: `jev` (default), `laya` or `kev`.",
+  "version": "2026-10-18",
+  "provider": "classifier-dev",
+  "codec": "classifier-dev",
+  "baseUrl": "https://classifier.dev",
+  "path": "/v1/classify",
+  "defaultModel": "jev",
+  "aliases": { "jev": null },
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 100, "evidence": "exact" } },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 100, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": false,
+  "structuredState": false,
+  "booleanCriteria": true,
+  "limits": {
+    "questionsPerCall": { "value": 20, "evidence": "exact" },
+    "bodyBytes": { "value": 1000000, "evidence": "exact" },
+    "stateChars": { "value": 32000, "evidence": "exact", "note": "longer input is paid long context" }
+  },
+  "tolerance": 0.02,
+  "retryableStatuses": [429, 500, 502, 503],
+  "verification": "live-tested",
+  "sources": ["https://classifier.dev/openapi.json", "https://classifier.dev/developers", "https://classifier.dev/llms.txt"],
+  "env": { "prefix": "CLASSIFIER" },
+  "notes": ["Tolerance: two-decimal scores; the polyglot driver's bound, assumed."]
+}

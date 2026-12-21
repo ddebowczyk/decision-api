@@ -224,3 +224,87 @@ skipped 4 under the suite's environment gates.
 
 `just gate` passed 268 offline tests. `just live` passed 19 tests and skipped 4.
 The packaged JavaScript loaded from all three entry points in a clean install.
+
+## Deployment catalogue, Jev 1.16 and the Effect review (2026-12-21)
+
+1. Models, versions, endpoints, limits, credential variable names and runtime
+   constants moved from TypeScript to JSON under `packages/api/src/catalog/`.
+   Before any upgrade, all 21 snapshots, 42 built-in declarations and 46
+   fingerprints matched the previous revision exactly.
+2. New: `Deployment.decode`, `Deployment.load`, `Provider.fromDeployment`,
+   `Provider.fromConfig`, `Engine.layerConfig` and the `baseUrl` option.
+3. TypeSafe now defaults to the pinned `jev-1.16.0` (was `jev-latest`, which
+   the documentation still resolves to `jev-1.14.0`). `jev-preview` resolves to
+   `jev-1.16.0`. OpenRouter defaults to `typesafe/jev-1.16` (was `typesafe/jev-1.13`).
+4. Levanto refused `levanto-sage-2` with 422 on both hosts and answered as
+   `levanto-sage-2.1`, so the record moved to 2.1. Its model list and part of
+   its documentation still name Sage 2. The Sage 2 limits were carried over.
+5. Fixed, each with a test that failed first: the timeout did not cover the
+   response body; a connection lost while reading a 200 body was not retried;
+   attempts cut off by a deadline were missing from the ledger; a credential in
+   a provider-specific header reached traces when header capture was on; an id
+   or label named `__proto__` was lost; hashing failures were reported as image errors.
+6. `test/architecture/SourceRules.test.ts` enforces the source rules in
+   `test/fixtures/source-rules.json`.
+
+7. The context check encoded the whole state once per question. It now encodes
+   it once and adds each question's own bytes: 300 questions on a 90 KB state
+   plan in 1.4 ms instead of 34 ms, with the same estimates. A property test
+   compares it with the direct definition for every codec.
+
+8. Image bytes are decoded with Effect's `Base64`: a 1 MB image decodes in about
+   1.2 ms instead of 42 ms.
+
+9. An independent review found four defects, now fixed with tests that failed
+   first: a missing RESPAN answer crashed the decision when the question id was
+   an object member name such as `constructor`; `fromConfig` could send a model
+   to an endpoint that does not serve it; `Deployment.decode` ignored malformed
+   `limits` and let a record inherit `id` and `version`; an unsupported image
+   format from an untyped caller was a defect instead of a `PreparationError`.
+10. A plan held the encoded body of every call, and `execute` planned again. With
+   one call per question on a 1 MB state, 100 calls held 100 times the state and
+   peaked at 300 times. Bodies are now encoded when sent and a plan is made once:
+   the peak is 1.2 times the state. `just ops bench memory` guards this, and that
+   16,000-decision streams do not grow the heap.
+
+11. A second review of items 9 and 10 found four more defects, now fixed: an
+   input object changed by its owner during a decision could change what a retry
+   or a later call sent (the decision now takes its own copy); a capability
+   catalogue bypassed the wrong-endpoint check; the memory soak's retry case never
+   retried; and it did not count array buffers. Each soak scenario now asserts its
+   requests and answers. Planted leaks of whole bodies and of about 100 bytes
+   per decision both fail it.
+
+12. A third review confirmed those fixes and found that the input copy refused
+   proxied objects (Vue, MobX, Immer). The copy now goes through JSON text.
+
+13. Measuring the calls of a plan no longer encodes the state once per call:
+   `planning/CallSizes.ts` adds a question's size to the size of the call without
+   questions. Planning 100 one-question calls on a 1 MB state went from 139 ms to
+   3 ms, and the 30,240 compared plans are unchanged.
+
+14. A kept error held one to three times its whole input, because V8 keeps an
+   error's call frames until its `stack` is first read, and Effect links the call
+   sites of spans to a failure the same way, which holds what the caller closed over. Failures of the
+   engine, `Budget.limit`, the Bridge, `Decision.prepare`, `Planner.plan` and
+   `Transport.send` now release them (`domain/ErrorFrames.ts`). `just ops bench memory`
+   also checks kept results and errors, and that recording an attempt costs the
+   same whatever the number recorded before.
+
+15. Reviewer feedback on item 5 was checked through the engine: a 200 whose body is
+   lost is retried, a body that never ends times out, and an attempt cut off by a
+   deadline is in the ledger as `Interrupted`. One attempt on a 429 with
+   `retry.times: 0` is right: `times` counts retries after the first attempt. New
+   engine tests cover the lost body and `times: 0`.
+
+Open, for later: `Effect.withSpan` around an application's own failing effect
+still holds about one copy of the input while the application keeps the `Exit`.
+Effect records the span's call site as an unread stack, and only the library's own
+failures are released (item 14). Options to weigh: export the release helper, or
+raise it with Effect.
+
+`just gate` passed 405 offline tests. `CLASSIFIER_DEV_LIVE=1 just live`
+passed 27 tests, both Classifier.dev ones included, and skipped 5
+under the suite's environment gates; it included text, image and Box requests
+on `jev-1.16.0`. The packed archive loaded from all three entry points in a
+clean install.

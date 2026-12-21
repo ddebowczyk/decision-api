@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Duration, Effect, Fiber, Layer, Redacted } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 import { Budget, Engine, Ledger } from "../../src/index.ts"
 import { Provider } from "../../src/providers/index.ts"
@@ -62,6 +63,26 @@ describe("retry", () => {
       const { exit, entries } = yield* run([busy], decide, provider({ times: 2 }))
       assert.strictEqual(entries.length, 3)
       assert.isTrue(exit._tag === "Failure" && String(exit.cause).includes("InternalProviderError"))
+    }))
+
+  it.effect("times: 0 sends the first attempt and never another", () =>
+    Effect.gen(function*() {
+      const { exit, entries } = yield* run([{ status: 429, body: {} }, ok], decide, provider({ times: 0 }))
+      assert.strictEqual(exit._tag, "Failure")
+      assert.deepStrictEqual(entries.map((e) => [e.attempt, e.outcome, e.status]), [[1, "failed", 429]])
+    }))
+
+  it.effect("a 200 whose body is lost on the way is retried", () =>
+    Effect.gen(function*() {
+      let sent = 0
+      const lost = () => new ReadableStream({ start: (c) => c.error(new Error("socket closed")) })
+      const http = Layer.succeed(HttpClient.HttpClient, HttpClient.make((request) =>
+        Effect.sync(() => HttpClientResponse.fromWeb(request, new Response(++sent === 1 ? lost() : JSON.stringify(typesafeTriage))))))
+      const fiber = yield* Ledger.captureExit(decide).pipe(Effect.provide(Engine.layerFor(provider()).pipe(Layer.provide(http))), Effect.forkChild)
+      yield* TestClock.adjust("10 minutes")
+      const { exit, entries } = yield* Fiber.join(fiber)
+      assert.strictEqual(exit._tag, "Success")
+      assert.deepStrictEqual(entries.map((e) => [e.attempt, e.outcome, e.error?.tag]), [[1, "failed", "NetworkError"], [2, "ok", undefined]])
     }))
 
   it.effect("transport failures are retried", () =>

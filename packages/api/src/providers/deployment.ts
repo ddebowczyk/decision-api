@@ -5,7 +5,10 @@
  *
  * @since 0.1.0
  */
+import { Array as Arr, Predicate } from "effect"
 import * as Question from "../domain/Question.ts"
+import type { JsonObject } from "../wire/Json.ts"
+import type { CodecId } from "./snapshot-schema.ts"
 
 /** @since 0.1.0 */
 export type Verification = "documented" | "replay-tested" | "live-tested" | "unknown"
@@ -17,7 +20,7 @@ export type LimitEvidence = "exact" | "conservative-bound" | "estimate"
 export type Limit = { readonly value: number; readonly evidence: LimitEvidence; readonly note?: string } | "unknown"
 
 /** @since 0.1.0 */
-export type Codec = "system-one" | "typesafe-system-one" | "clef-system-one" | "inception-system-one" | "liquid-system-one" | "levanto-system-one" | "levanto-native-batch" | "openai-decisions" | "gemini-decisions" | "respan" | "classifier-dev"
+export type Codec = typeof CodecId.Type
 
 /**
  * What wraps the codec's body on the wire. `cloudflare`: the v4 API envelope
@@ -54,11 +57,43 @@ export interface Primitive {
 
 export type Reasoning = "off" | "auto" | "on"
 
+/** Unknown is distinct from unsupported. @since 0.1.0 */
+export type Support = "supported" | "unsupported" | "unknown"
+
+/**
+ * Extensible feature metadata. Declaring provider support does not implement
+ * an adapter. Missing feature names mean unknown, not unsupported.
+ * @since 0.1.0
+ */
+export interface Feature {
+  readonly support: Support
+  readonly adapterSupport: Support
+  readonly constraints?: JsonObject
+}
+
+/** What one model adds to its deployment. @since 0.5.0 */
+export interface ModelFacts {
+  readonly features?: Readonly<Record<string, Feature>>
+  /** Primitives beyond the deployment's own. */
+  readonly primitives?: ReadonlyArray<Primitive>
+}
+
+/** Names of the variables a provider preset reads. @since 0.5.0 */
+export interface Environment {
+  /** Prefix of the optional settings `Provider.fromConfig` reads. */
+  readonly prefix: string
+  /** Variables that may hold the key; the first one set wins. */
+  readonly apiKey?: ReadonlyArray<string>
+  /** Variable per `{name}` placeholder of the base URL. */
+  readonly urlParams?: Readonly<Record<string, string>>
+}
+
 /** @since 0.1.0 */
 export interface Snapshot {
   readonly _tag: "DeploymentSnapshot"
   /** Stable deployment id, e.g. `typesafe`. */
   readonly id: string
+  readonly description?: string
   /** Snapshot date; a new snapshot is a new identity. */
   readonly version: string
   readonly provider: string
@@ -98,6 +133,22 @@ export interface Snapshot {
   readonly retryableStatuses: ReadonlyArray<number>
   readonly verification: Verification
   readonly sources: ReadonlyArray<string>
+  /** Why a value is what it is, when the sources do not say. @since 0.5.0 */
+  readonly notes?: ReadonlyArray<string>
+  /** Features of every model served here. @since 0.5.0 */
+  readonly features?: Readonly<Record<string, Feature>>
+  /** Where `features` are documented, beyond `sources`. @since 0.5.0 */
+  readonly featureSources?: ReadonlyArray<string>
+  /** Facts that differ per pinned model. @since 0.5.0 */
+  readonly models?: Readonly<Record<string, ModelFacts>>
+  /** The opt-in that raises the context limits. @since 0.5.0 */
+  readonly longContext?: {
+    readonly headers: Readonly<Record<string, string>>
+    readonly limits: { readonly requestTokens: Limit; readonly questionTokens: Limit }
+  }
+  readonly env?: Environment
+  /** Timeout the provider recommends, when it is not the library default. @since 0.5.0 */
+  readonly timeoutMillis?: number
 }
 
 /** `id@version`, used in identities and ledgers. @since 0.1.0 */
@@ -112,6 +163,30 @@ export const key = (d: Snapshot): string => `${d.id}@${d.version}`
 export const withOverrides = (d: Snapshot, overrides: Partial<Omit<Snapshot, "_tag">>): Snapshot => ({ ...d, ...overrides })
 export { withOverrides as with }
 
+/** The snapshot with its long-context opt-in turned on, when it has one. @since 0.5.0 */
+export const withLongContext = (d: Snapshot): Snapshot =>
+  d.longContext === undefined
+    ? d
+    : { ...d, request: { ...d.request, longContext: true }, limits: { ...d.limits, ...d.longContext.limits } }
+
+/** Every model name declared for a deployment: default, pinned, aliases and their targets. @since 0.5.0 */
+export const models = (d: Snapshot): ReadonlyArray<string> =>
+  Arr.dedupe([
+    d.defaultModel,
+    ...(d.pinnedModels ?? []),
+    ...Object.keys(d.aliases),
+    ...Object.values(d.aliases).filter(Predicate.isNotNull)
+  ])
+
+/** The facts of one model, looked up through its alias. @since 0.5.0 */
+export const modelFacts = (d: Snapshot, model: string): ModelFacts => {
+  const own = d.models?.[d.aliases[model] ?? model]
+  return {
+    features: { ...d.features, ...own?.features },
+    primitives: [...d.primitives, ...(own?.primitives ?? [])]
+  }
+}
+
 /**
  * Problems that stop a question from being asked on a deployment; empty when
  * it fits. Unknown bounds do not fail here; the planner reports them.
@@ -123,10 +198,9 @@ export const fits = (d: Snapshot, q: Question.Any): ReadonlyArray<string> => {
   if (p === undefined) return [`${d.id} does not support ${q.kind} v${q.version}`]
   const n = Question.outcomes(q).length
   const what = q.kind === "score" ? "levels" : "options"
-  const problems: Array<string> = []
-  if (n < p.minOutcomes) problems.push(`${n} ${what}; ${d.id} needs at least ${p.minOutcomes}`)
-  if (p.maxOutcomes !== "unknown" && n > p.maxOutcomes.value) {
-    problems.push(`${n} ${what}; ${d.id} accepts at most ${p.maxOutcomes.value} (${p.maxOutcomes.evidence})`)
-  }
-  return problems
+  const { maxOutcomes: max, minOutcomes: min } = p
+  return [
+    ...(n < min ? [`${n} ${what}; ${d.id} needs at least ${min}`] : []),
+    ...(max !== "unknown" && n > max.value ? [`${n} ${what}; ${d.id} accepts at most ${max.value} (${max.evidence})`] : [])
+  ]
 }

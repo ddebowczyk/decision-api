@@ -18,7 +18,11 @@ For agents that write code with the library or change it. Start with the [agent 
 - **Tests first:** a behaviour change starts with a test that fails. Retry and budget tests use `TestClock`, and HTTP tests use `ScriptedHttp`.
 - **Purity:** codecs (`encode`/`decode`), `Planner.plan`, `Validate.answer` and `Identity` are pure. Keep effects in `Decision.prepare`, `Transport.send` and `Engine`.
 - **One retry owner:** retries live only in `Engine`. Transport makes a single attempt.
+- **Data, not code:** models, versions, endpoints, limits and timings live in `src/catalog/`. Code never names one; `test/architecture/SourceRules.test.ts` checks this and the other source rules listed in `test/fixtures/source-rules.json`.
+- **Upgrading a model:** edit its record in `src/catalog/deployments/`, bump `version`, run `just gate` and `just live`.
 - **Adding a provider:** official docs first, other clients second; cite them in the snapshot's `sources`. A new wire shape is a codec (registered in `src/planning/Codecs.ts`); a System One variant is a snapshot. Put HTTP-level framing (`envelope`, `auth`, `{model}` in the path, `{name}` URL parameters) in the snapshot, not in the codec. Unknown grouping or limits stay `"unknown"`, never guessed. Fixtures hold response bodies only.
+- **Memory:** never keep a request body, response or per-decision entry beyond its call: streams run for days. Run `just ops bench memory` (about a minute) when touching `runtime/` or `planning/`; its limits are in `ops/bench/memory-limits.json`. A public function that creates errors ends with `releaseFrames`, or `withoutFrames` outside an effect (`src/domain/ErrorFrames.ts`): an error whose stack was never read keeps the whole input alive. Add its failure to `test/runtime/ErrorFrames.test.ts`.
+- **Adding a lowering:** add its name to `Lowering` and one rule to the list in `src/planning/Lowerings.ts`. Planning steps stop with `refuse(reason, problem, hint)`; only `Planner.plan` turns that into a `PlanError`.
 - **Wire order:** encode request bodies with `Wire.obj`/`Wire.stringify`, because TypeSafe keeps criteria in the order they were sent. Use `Wire.canonical` only for hashing.
 - **Deployment facts:** a fact about a deployment cites a source and states its `verification` (`documented`, `replay-tested`, `live-tested`, `unknown`). When you change a snapshot, bump its `version`, which changes plan fingerprints.
 - **Model capabilities:** declarations are keyed by exact provider + model. Use `Capabilities.builtIn/get/override` for static discovery and runtime changes; validate metadata with `Capabilities.decode`. New models need an explicit declaration. Preserve `support` versus `adapterSupport`; unknown feature names do not imply support. Capability content is hashed into plans; pass the resolved declaration when planning outside the engine, and rebuild providers/engines after updating a catalog.
@@ -30,10 +34,12 @@ For agents that write code with the library or change it. Start with the [agent 
 | --- | --- |
 | `src/domain/` | Questions, prepared decisions, answers, evidence, validation and identity |
 | `src/planning/` | Pure planning, capability checks and request partitioning |
-| `src/runtime/` | Engine, HTTP transport, retries, fallback, budget, ledger and metrics |
+| `src/runtime/` | Engine (`LiveEngine`, `LocalEngine`), HTTP transport, retries, fallback, budget, ledger and metrics |
 | `src/wire/` | JSON and wire encoding, codec contract and shared System One codec |
-| `src/providers/<provider>/` | Provider preset, deployment snapshots and any provider-specific codec or feature declarations |
-| `src/providers/` | Shared provider construction, capability catalog and the `@decisions/api/providers` entry point |
+| `src/catalog/deployments/` | One JSON record per deployment: endpoint, models, limits, features, credential variables, sources |
+| `src/catalog/` | Shared defaults, wire-format limits, runtime constants and error hints, as JSON |
+| `src/providers/<provider>/` | Provider-specific codecs |
+| `src/providers/` | Record loader, presets, provider construction, capability catalog and the `@decisions/api/providers` entry point |
 | `src/integrations/` | Effect AI decision-model bridge |
 | `src/testing/` | Fake engine, scripted HTTP and reply builders, exported as `@decisions/api/testing` |
 | `test/` | Offline suites grouped by responsibility, shared fixtures and opt-in live tests under `test/live/` |

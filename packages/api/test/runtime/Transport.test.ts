@@ -121,7 +121,7 @@ describe("Transport.send failures", () => {
       yield* TestClock.adjust(Duration.seconds(5))
       const e = yield* Fiber.join(fiber)
       assert.strictEqual(e.reason._tag, "NetworkError")
-      assert.match(e.message, /no response within 5s/)
+      assert.match(e.message, /no complete response within 5s/)
     }))
 
   it.effect("a 200 without JSON is InvalidOutputError", () =>

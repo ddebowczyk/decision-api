@@ -85,7 +85,7 @@ describe("URL templates", () => {
     Effect.gen(function*() {
       yield* Engine.decide(Triage, triageInput)
       const requests = yield* ScriptedHttp.Requests.use((r) => r.all)
-      assert.strictEqual(requests[0]!.url, "https://api.example.com/accounts/acc%201/ai/run/@cf/vendor/jev-latest")
+      assert.strictEqual(requests[0]!.url, `https://api.example.com/accounts/acc%201/ai/run/@cf/vendor/${Deployment.typesafe.defaultModel}`)
     }).pipe(
       Effect.provide(
         Engine.layerFor(Provider.make(templated, { apiKey: key, urlParams: { account_id: Provider.param("TEST_ACCOUNT_ID") } })).pipe(

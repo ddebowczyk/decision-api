@@ -1,0 +1,35 @@
+{
+  "id": "fastino",
+  "description": "Fastino GLiDE. Key in `X-API-Key`. Questions are evaluated independently against the shared state. Descriptions and boolean criteria are text. Each rendered prompt (state plus one question) is limited to 40,000 tokens; there is no whole-request ceiling. 425 means the model is warming: retried after `Retry-After`.",
+  "version": "2026-11-17",
+  "provider": "fastino",
+  "codec": "system-one",
+  "auth": { "scheme": "header", "name": "X-API-Key" },
+  "baseUrl": "https://api.fastino.ai",
+  "path": "/v1/systemone",
+  "defaultModel": "fastino/GLiDE",
+  "aliases": { "fastino/GLiDE": null },
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 255, "evidence": "exact" } },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 255, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": false,
+  "structuredState": true,
+  "booleanCriteria": true,
+  "limits": { "questionTokens": { "value": 40000, "evidence": "exact", "note": "per rendered prompt (state + one question), not per request" } },
+  "retryableStatuses": [425, 429, 502, 503],
+  "verification": "live-tested",
+  "sources": [
+    "https://docs.fastino.ai/inference/systemone.md",
+    "https://docs.fastino.ai/openapi.json",
+    "https://docs.fastino.ai/concepts/glide-capabilities.md",
+    "https://docs.fastino.ai/troubleshooting/errors.md",
+    "https://docs.fastino.ai/troubleshooting/retries.md"
+  ],
+  "env": { "prefix": "FASTINO", "apiKey": ["FASTINO_API_KEY"] },
+  "timeoutMillis": 300000,
+  "notes": ["The model is reported as \"glide\" in the docs and \"glide_v2\" live on 2026-10-18."]
+}

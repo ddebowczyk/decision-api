@@ -65,7 +65,7 @@ describe("OpenAiDecisions.encode", () => {
     }])
   })
   it("encodes images alongside text or input_json in a user message", () => {
-    const preparedRed = Image.prepare(redImage)
+    const preparedRed = Result.getOrThrow(Image.prepare(redImage))
     const withText = JSON.parse(Wire.stringify(OpenAiDecisions.codec.encode({
       ...probe,
       state: "Inspect this photo.",

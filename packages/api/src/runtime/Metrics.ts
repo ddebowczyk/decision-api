@@ -5,6 +5,7 @@
  * @since 0.1.0
  */
 import { Metric } from "effect"
+import runtime from "../catalog/runtime.json" with { type: "json" }
 
 /** Call attempts by `deployment` and `outcome` (`ok`/`failed`). @since 0.1.0 */
 export const calls = Metric.counter("decision_calls_total", { description: "Decision call attempts" })
@@ -12,7 +13,7 @@ export const calls = Metric.counter("decision_calls_total", { description: "Deci
 /** Attempt latency in milliseconds by `deployment`. @since 0.1.0 */
 export const latency = Metric.histogram("decision_call_duration_ms", {
   description: "Decision call attempt latency",
-  boundaries: Metric.exponentialBoundaries({ start: 25, factor: 2, count: 12 })
+  boundaries: Metric.exponentialBoundaries(runtime.latencyBuckets)
 })
 
 /** Reported tokens by `deployment` and `kind` (`input`/`output`). Unknown counts are not recorded. @since 0.1.0 */

@@ -1,0 +1,6 @@
+{
+  "maxTotalImageBytes": 8388608,
+  "maxImageBytes": 4194304,
+  "maxImagePixels": 16000000,
+  "tokensPerImage": 1024
+}

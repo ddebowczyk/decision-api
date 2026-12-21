@@ -4,45 +4,25 @@
  * then pass the catalog to a provider or the pure planner.
  * @since 0.1.0
  */
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Option, Predicate, Result, Schema } from "effect"
 import * as Deployment from "./deployments.ts"
 import * as Identity from "../domain/Identity.ts"
 import * as Wire from "../wire/Wire.ts"
-import type { Catalog, Declaration, Feature, Overrides, Support, Values } from "./capability-types.ts"
-import { forModel as typesafeModel } from "./typesafe/capabilities.ts"
-import { sageFeatures } from "./levanto/features.ts"
+import type { Catalog, Declaration, Overrides, Values } from "./capability-types.ts"
+import { CapabilityValues, Features, Verification } from "./snapshot-schema.ts"
 
-export type { Catalog, Declaration, Feature, Overrides, Support, Values }
-
-const verification = Schema.Literals(["documented", "replay-tested", "live-tested", "unknown"])
-const positiveInteger = Schema.Number.check(Schema.isFinite(), Schema.isInt(), Schema.isGreaterThan(0))
-const limit = Schema.Union([
-  Schema.Literal("unknown"),
-  Schema.Struct({ value: positiveInteger, evidence: Schema.Literals(["exact", "conservative-bound", "estimate"]), note: Schema.optionalKey(Schema.String) })
-])
-const support = Schema.Literals(["supported", "unsupported", "unknown"])
-const values = Schema.Struct({
-  grouping: Schema.Literals(["independent", "joint", "unknown"]),
-  groupingSource: verification,
-  primitives: Schema.Array(Schema.Struct({ kind: Schema.NonEmptyString, version: Schema.NonEmptyString, minOutcomes: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)), maxOutcomes: limit })),
-  structuredDescriptions: Schema.Boolean,
-  structuredState: Schema.Boolean,
-  booleanCriteria: Schema.Boolean,
-  limits: Schema.Struct({ questionsPerCall: limit, bodyBytes: limit, requestTokens: limit, questionTokens: Schema.optionalKey(limit), stateChars: limit }),
-  tolerance: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
-  toleranceSource: Schema.Literals(["documented", "assumed"]),
-  retryableStatuses: Schema.Array(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(100), Schema.isLessThanOrEqualTo(599)))
-})
+export type { Catalog, Declaration, Overrides, Values }
+export type { Feature, Support } from "./deployment.ts"
 
 /** Runtime schema for declarations supplied as metadata. @since 0.1.0 */
 export const DeclarationSchema = Schema.Struct({
   provider: Schema.NonEmptyString,
   model: Schema.NonEmptyString,
   version: Schema.NonEmptyString,
-  capabilities: values,
-  features: Schema.Record(Schema.String, Schema.Struct({ support, adapterSupport: support, constraints: Schema.optionalKey(Schema.JsonObject) })),
+  capabilities: CapabilityValues,
+  features: Features,
   sources: Schema.Array(Schema.String),
-  verification
+  verification: Verification
 })
 
 /** Runtime schema for a static or application-supplied catalog. @since 0.1.0 */
@@ -51,18 +31,16 @@ export const CatalogSchema = Schema.Array(DeclarationSchema)
 /** Validate unknown metadata; rejects unknown fields and invalid bounds. @since 0.1.0 */
 export const decode = Schema.decodeUnknownResult(CatalogSchema, { onExcessProperty: "error" })
 
-/** Validate one declaration, including those constructed in code. @since 0.1.0 */
 const decodeOne = Schema.decodeUnknownResult(DeclarationSchema, { onExcessProperty: "error" })
-const checkCache = new WeakMap<object, ReturnType<typeof decodeOne>>()
+const accepted = new WeakMap<object, ReturnType<typeof decodeOne>>()
+
+/** Validate one declaration, including those constructed in code. Accepted ones are remembered by identity. @since 0.1.0 */
 export const check = (input: unknown): ReturnType<typeof decodeOne> => {
-  if (typeof input === "object" && input !== null) {
-    const cached = checkCache.get(input)
-    if (cached !== undefined) return cached
-    const result = decodeOne(input)
-    if (result._tag === "Success") checkCache.set(input, result)
-    return result
-  }
-  return decodeOne(input)
+  const known = Predicate.isObject(input) ? accepted.get(input) : undefined
+  if (known !== undefined) return known
+  const result = decodeOne(input)
+  if (Predicate.isObject(input) && Result.isSuccess(result)) accepted.set(input, result)
+  return result
 }
 
 /**
@@ -93,8 +71,7 @@ export const declare = (d: Deployment.Snapshot, model = d.defaultModel): Declara
 
 /** Exact lookup; no wildcard, cross-provider or implicit alias fallback. @since 0.1.0 */
 export const get = (catalog: Catalog, provider: string, model: string): Declaration | undefined =>
-  catalog.reduce<Declaration | undefined>((found, entry) =>
-    entry.provider === provider && entry.model === model ? entry : found, undefined)
+  Option.getOrUndefined(Arr.findLast(catalog, (entry) => entry.provider === provider && entry.model === model))
 
 /**
  * Return a new catalog, updating one exact pair. Features merge by name;
@@ -120,62 +97,58 @@ export const override = (catalog: Catalog, provider: string, model: string, patc
     },
     features: { ...current.features, ...patch.features }
   }
-  const validated = Schema.decodeUnknownSync(DeclarationSchema, { onExcessProperty: "error" })(entry)
-  return [...catalog.filter((d) => d.provider !== provider || d.model !== model), validated]
+  return [...catalog.filter((d) => d.provider !== provider || d.model !== model), Result.getOrThrow(decodeOne(entry))]
 }
 
-const models = (d: Deployment.Snapshot): ReadonlyArray<string> =>
-  Arr.dedupe([d.defaultModel, ...(d.pinnedModels ?? []), ...Object.keys(d.aliases), ...Object.values(d.aliases).filter((m): m is string => m !== null)])
+/** A declaration with the features and extra primitives the record lists for the model. */
+const declareListed = (d: Deployment.Snapshot, model: string): Declaration => {
+  const base = declare(d, model)
+  const { features = {}, primitives = d.primitives } = Deployment.modelFacts(d, model)
+  return { ...base, features, capabilities: { ...base.capabilities, primitives } }
+}
+
+const samePair = (a: Declaration, b: Declaration): boolean => a.provider === b.provider && a.model === b.model
 
 /**
- * Built-in static declarations. Aliases have their own entries; overriding an
- * alias does not override a pinned model. Deployment-specific settings such
- * as Jeff isolation still come from the selected deployment unless overridden.
+ * Built-in static declarations, derived from the deployment catalogue. Aliases
+ * have their own entries; overriding an alias does not override a pinned
+ * model. Deployment-specific settings such as Jeff isolation still come from
+ * the selected deployment unless overridden.
  * @since 0.1.0
  */
-export const builtIn: Catalog = [
-  Deployment.typesafe, Deployment.levanto, Deployment.basal, Deployment.perplexity,
-  Deployment.openai, Deployment.gemini, Deployment.openrouter, Deployment.inception, Deployment.subq, Deployment.liquid, Deployment.microsoft, Deployment.respan, Deployment.respanSpan02, Deployment.clef, Deployment.clefFlash,
-  Deployment.fastino, Deployment.jeff, Deployment.laya, Deployment.classifierDev
-].flatMap((d) => models(d).map((model) => ({
-  ...(d.provider === "typesafe" ? typesafeModel(d, declare(d, model)) : declare(d, model)),
-  ...(d.codec === "clef-system-one" ? {
-    features: { images: { support: "supported" as const, adapterSupport: "supported" as const, constraints: { placement: "before-state", maxImages: 4 } } }
-  } : {}),
-  ...(d.codec === "inception-system-one" ? {
-    features: { images: { support: "supported" as const, adapterSupport: "supported" as const, constraints: { maxImages: 16, maxImageBytes: 10 * 1024 * 1024 } } }
-  } : {}),
-  ...(d.codec === "liquid-system-one" ? {
-    features: { images: { support: "supported" as const, adapterSupport: "supported" as const } }
-  } : {}),
-  ...(d.codec === "openai-decisions" ? {
-    features: { images: { support: "supported" as const, adapterSupport: "supported" as const, constraints: { maxImages: 128 } } }
-  } : {}),
-  ...(d.codec === "gemini-decisions" ? {
-    features: { images: { support: "supported" as const, adapterSupport: "supported" as const, constraints: { maxBytes: 100 * 1024 * 1024 } } }
-  } : {}),
-  ...(d.provider === "levanto" ? {
-    features: sageFeatures,
-    sources: [...d.sources, "https://docs.levanto.ai/llms.txt", "https://sage.levanto.ai/openapi.json"]
-  } : {})
-})))
+export const builtIn: Catalog = Arr.dedupeWith(
+  Deployment.all.flatMap((d) =>
+    Deployment.models(d).map((model) => ({
+      ...declareListed(d, model),
+      sources: [...d.sources, ...(d.featureSources ?? [])]
+    }))
+  ),
+  samePair
+)
+
+/** Whether the built-in deployments of this provider serve the model, but only through another codec. */
+const servedElsewhere = (d: Deployment.Snapshot, model: string): boolean => {
+  const serving = Deployment.all.filter((other) => other.provider === d.provider && Deployment.models(other).includes(model))
+  return serving.length > 0 && serving.every((other) => other.codec !== d.codec)
+}
 
 /**
  * Resolve an exact catalog entry, or the selected deployment's declared
  * default/aliases. An undeclared model stays unknown. Catalog entries take
- * precedence over deployment settings; no global registry is mutated.
+ * precedence over deployment settings; no global registry is mutated. A model
+ * that the provider serves only through another codec is refused, even when
+ * `catalog` lists the pair: the entry describes the other endpoint.
  * @since 0.1.0
  */
 export const resolve = (d: Deployment.Snapshot, model: string, catalog: Catalog = []): Declaration | undefined => {
-  const explicit = get(catalog, d.provider, model)
-  if (explicit !== undefined) return explicit
-  if (!models(d).includes(model)) return get(builtIn, d.provider, model)
-  if (d.provider === "typesafe") return typesafeModel(d, declare(d, model))
-  return { ...declare(d, model), features: get(builtIn, d.provider, model)?.features ?? {} }
+  const own = Deployment.models(d).includes(model)
+  if (!own && servedElsewhere(d, model)) return undefined
+  return get(catalog, d.provider, model) ?? (own ? declareListed(d, model) : get(builtIn, d.provider, model))
 }
 
-/** A content identity; object key order does not matter. @since 0.1.0 */
 const fingerprintCache = new WeakMap<Declaration, string>()
+
+/** A content identity; object key order does not matter. @since 0.1.0 */
 export const fingerprint = (d: Declaration): string => {
   const cached = fingerprintCache.get(d)
   if (cached !== undefined) return cached

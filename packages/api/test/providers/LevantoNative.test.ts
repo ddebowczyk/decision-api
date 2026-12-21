@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest"
 import { Effect, Layer, Redacted, Schema } from "effect"
-import { Decision, Engine, Q } from "../../src/index.ts"
+import { Decision, Deployment, Engine, Q } from "../../src/index.ts"
 import { Provider } from "../../src/providers/index.ts"
 import { ScriptedHttp } from "../../src/testing/index.ts"
 
@@ -11,12 +11,12 @@ const Compare = Decision.make("native", {
 const fixture = {
   results: [{ answers: [
     { ok: true, result: { id: "missing", kind: "yesno", result: { answer: null, probability: 0.47 },
-      meta: { model: "levanto-sage-2", reasoning: { ran: true, finished: true, tokens: 6 } } } },
+      meta: { model: Deployment.levantoNative.defaultModel, reasoning: { ran: true, finished: true, tokens: 6 } } } },
     { ok: true, result: { id: "choice", kind: "choice", result: { chosen: "B", probabilities: [
       { option: "A", probability: 0.25 }, { option: "B", probability: 0.75 }
-    ] }, meta: { model: "levanto-sage-2" } } }
+    ] }, meta: { model: Deployment.levantoNative.defaultModel } } }
   ] }],
-  meta: { model: "levanto-sage-2", usage: { input_tokens: 58, output_tokens: 6 } }
+  meta: { model: Deployment.levantoNative.defaultModel, usage: { input_tokens: 58, output_tokens: 6 } }
 }
 const key = Redacted.make("test-key")
 const http = ScriptedHttp.layer([{ status: 200, body: fixture }])

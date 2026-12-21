@@ -1,0 +1,43 @@
+{
+  "id": "clef",
+  "description": "Cloudflare Clef on Workers AI. The account id is a base URL parameter (`urlParams: { account_id }`); the body is System One inside the Cloudflare envelope. Questions in one call are scored jointly (the launch post's \"joint cross-field attention\"), so independent definitions need `split-for-isolation`. Question ids must match `[A-Za-z0-9_.-]{1,100}`. Text state over the context window is truncated silently, not rejected.",
+  "version": "2026-11-17",
+  "provider": "cloudflare",
+  "codec": "clef-system-one",
+  "envelope": "cloudflare",
+  "baseUrl": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai",
+  "path": "/run/@cf/cloudflare/{model}",
+  "defaultModel": "clef",
+  "grouping": "joint",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 255, "evidence": "exact" } },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 10, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": true,
+  "structuredState": true,
+  "mayTruncateState": true,
+  "booleanCriteria": true,
+  "limits": {
+    "questionsPerCall": { "value": 64, "evidence": "exact" },
+    "bodyBytes": { "value": 13631488, "evidence": "exact" },
+    "requestTokens": { "value": 65536, "evidence": "exact", "note": "context window; longer text state is truncated silently" }
+  },
+  "tolerance": 0.0128,
+  "retryableStatuses": [408, 429, 502, 503, 504],
+  "verification": "live-tested",
+  "sources": [
+    "https://developers.cloudflare.com/ai/models/@cf/cloudflare/clef/",
+    "https://developers.cloudflare.com/workers-ai/get-started/rest-api/",
+    "https://developers.cloudflare.com/workers-ai/platform/errors/",
+    "https://developers.cloudflare.com/workers-ai/platform/limits/",
+    "https://blog.cloudflare.com/clef-decision-models"
+  ],
+  "env": { "prefix": "CLOUDFLARE", "apiKey": ["CLOUDFLARE_API_TOKEN"], "urlParams": { "account_id": "CLOUDFLARE_ACCOUNT_ID" } },
+  "features": { "images": { "support": "supported", "adapterSupport": "supported", "constraints": { "placement": "before-state", "maxImages": 4 } } },
+  "notes": [
+    "Tolerance: Clef rounds probabilities to 4 decimals, at most 5e-5 each, over up to 255 options.",
+    "No published retry list: request timeouts (3007/3008), capacity (3040) and gateway errors are treated as transient."
+  ]
+}

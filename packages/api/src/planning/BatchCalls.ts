@@ -1,84 +1,67 @@
-import { Result } from "effect"
-import type * as Decision from "../domain/Decision.ts"
+import { Array as Arr, Result } from "effect"
 import type * as Deployment from "../providers/deployment.ts"
 import type * as Codec from "../wire/Codec.ts"
-import * as Wire from "../wire/Wire.ts"
+import { type CallSizes, callSizes } from "./CallSizes.ts"
 import * as ContextLimits from "./ContextLimits.ts"
+import type { Asked } from "./Lowerings.ts"
+import { type Refusal, refuse } from "./Refusal.ts"
 
 interface Options {
   readonly deployment: Deployment.Snapshot
   readonly codec: Codec.Codec
   readonly base: Omit<Codec.CallSpec, "questions">
   readonly headers: Readonly<Record<string, string>>
-  readonly questions: (entries: ReadonlyArray<Decision.Entry>) => Codec.CallSpec["questions"]
-  readonly groups: ReadonlyArray<ReadonlyArray<Decision.Entry>>
+  readonly groups: ReadonlyArray<ReadonlyArray<Asked>>
   readonly splittable: boolean
 }
 
-interface EncodedCall {
+/** Measured, not kept: each body repeats the state, so holding them all would multiply it by the number of calls. */
+interface MeasuredCall {
   readonly questionIds: ReadonlyArray<string>
   readonly spec: Codec.CallSpec
-  readonly body: string
   readonly bytes: number
   readonly context: ContextLimits.Check
   readonly headers?: Options["headers"]
 }
 
-interface TooLarge {
-  readonly message: string
-  readonly hint: string
-}
-
-const encode = (options: Options, entries: ReadonlyArray<Decision.Entry>): EncodedCall => {
-  const { codec, deployment, base, headers } = options
-  const spec = { ...base, questions: options.questions(entries) }
-  const body = Wire.stringify(codec.encode(spec))
+const measure = ({ deployment, headers }: Options, sizes: CallSizes, entries: ReadonlyArray<Asked>): MeasuredCall => {
+  const questions = entries.map(({ wire }) => wire)
   return {
-    questionIds: entries.map(([id]) => id),
-    spec,
-    body,
-    bytes: ContextLimits.bytes(body),
-    context: ContextLimits.check(deployment, codec, spec),
+    questionIds: entries.map(({ id }) => id),
+    spec: { ...sizes.base, questions },
+    bytes: sizes.body(questions),
+    context: ContextLimits.check(deployment, sizes, questions),
     ...(Object.keys(headers).length === 0 ? {} : { headers })
   }
 }
 
-export const batchCalls = (options: Options): Result.Result<ReadonlyArray<EncodedCall>, TooLarge> => {
-  const { questionsPerCall, bodyBytes } = options.deployment.limits
-  const calls: Array<EncodedCall> = []
+type Batch = Result.Result<ReadonlyArray<MeasuredCall>, Refusal>
 
-  const place = (entries: ReadonlyArray<Decision.Entry>): TooLarge | undefined => {
-    if (questionsPerCall !== "unknown" && entries.length > questionsPerCall.value) {
-      const limit = questionsPerCall.value
-      if (!options.splittable) {
-        return { message: `${entries.length} questions in one atomic group; at most ${limit}`, hint: "Split the definition" }
-      }
-      for (let start = 0; start < entries.length; start += limit) {
-        const error = place(entries.slice(start, start + limit))
-        if (error !== undefined) return error
-      }
-      return
+/** Measure each group as one call, splitting independent groups until every call fits the limits. */
+export const batchCalls = (options: Options): Batch => {
+  const { bodyBytes, questionsPerCall } = options.deployment.limits
+  const sizes = callSizes(options.codec, options.base)
+
+  /** In order; the first group that cannot be sent is the refusal. */
+  const placeAll = (groups: ReadonlyArray<ReadonlyArray<Asked>>): Batch => Result.map(Result.all(groups.map(place)), Arr.flatten)
+
+  const place = (entries: ReadonlyArray<Asked>): Batch => {
+    if (ContextLimits.exceeds(entries.length, questionsPerCall)) {
+      return options.splittable
+        ? placeAll(Arr.chunksOf(entries, questionsPerCall.value))
+        : refuse("too-large", `${entries.length} questions in one atomic group; at most ${questionsPerCall.value}`, "Split the definition")
     }
-    const call = encode(options, entries)
-    const bodyProblem = bodyBytes !== "unknown" && call.bytes > bodyBytes.value
+    const call = measure(options, sizes, entries)
+    const { problem: contextProblem, splittable: contextSplittable } = call.context
+    const problem = contextProblem ?? (ContextLimits.exceeds(call.bytes, bodyBytes)
       ? `a call of ${call.bytes} bytes exceeds ${bodyBytes.value} (${bodyBytes.evidence})`
-      : undefined
-    const problem = call.context.problem ?? bodyProblem
-    if (problem === undefined) {
-      calls.push(call)
-      return
-    }
-    if (!options.splittable || entries.length === 1 ||
-      (call.context.problem !== undefined && call.context.splittable !== true)) {
-      return { message: problem, hint: "Shorten the input or the question texts" }
-    }
-    const mid = Math.ceil(entries.length / 2)
-    return place(entries.slice(0, mid)) ?? place(entries.slice(mid))
+      : undefined)
+    if (problem === undefined) return Result.succeed([call])
+    const canSplit = options.splittable && entries.length > 1 && (contextProblem === undefined || contextSplittable === true)
+    return canSplit
+      ? placeAll(Arr.splitAt(entries, Math.ceil(entries.length / 2)))
+      : refuse("too-large", problem, "Shorten the input or the question texts")
   }
 
-  for (const group of options.groups) {
-    const error = place(group)
-    if (error !== undefined) return Result.fail(error)
-  }
-  return Result.succeed(calls)
+  return placeAll(options.groups)
 }

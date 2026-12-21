@@ -21,15 +21,16 @@
  *
  * @since 0.1.0
  */
-import { Effect, Layer, Match, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Match, Option, Schema } from "effect"
 import * as AiError from "effect/ai/AiError"
 import type * as UpDecision from "effect/ai/Decision"
 import * as DecisionModel from "effect/ai/DecisionModel"
 import type * as Answer from "../domain/Answer.ts"
 import * as Decision from "../domain/Decision.ts"
 import * as Engine from "../runtime/Engine.ts"
+import { releaseFrames } from "../domain/ErrorFrames.ts"
 import * as Identity from "../domain/Identity.ts"
-import type { Json, JsonObject } from "../wire/Json.ts"
+import type { JsonObject } from "../wire/Json.ts"
 import * as Q from "../domain/Question.ts"
 
 /** Upstream decisions this bridge accepts; `Locate` needs images, which it does not support. */
@@ -68,7 +69,7 @@ export interface Metadata {
  * @since 0.2.0
  */
 export const metadataOf = (response: { readonly metadata: DecisionModel.DecideResponseMetadata }): Metadata | undefined => {
-  const m = (response.metadata as Record<string, unknown>)[METADATA_KEY]
+  const m = response.metadata[METADATA_KEY]
   return m !== null && typeof m === "object" && !Array.isArray(m) ? m as unknown as Metadata : undefined
 }
 
@@ -79,18 +80,18 @@ const toQuestion = (d: Supported): Q.Any =>
     Rate: (r) => Q.score(r.instructions, r.criteria.map((c) => [c.label, c.description] as const))
   })
 
-/** One upstream answer, or `undefined` to leave the key out (settles as `Missing`). */
-const toProviderAnswer = (kind: Supported["_tag"], a: Answer.Any): DecisionModel.ProviderAnswer | undefined => {
-  if (a.status === "refused") return { _tag: "Refusal" }
-  if (a.status !== "answered") return undefined
+/** One upstream answer, or `None` to leave the key out (settles as `Missing`). */
+const toProviderAnswer = (kind: Supported["_tag"], a: Answer.Any): Option.Option<DecisionModel.ProviderAnswer> => {
+  if (a.status === "refused") return Option.some({ _tag: "Refusal" })
+  if (a.status !== "answered") return Option.none()
   const probabilities = a.evidence.kind === "finite-distribution" ? { probabilities: a.evidence.probabilities } : {}
   const confidence = a.native.confidence !== undefined ? { confidence: a.native.confidence } : {}
-  return Match.value(kind).pipe(
+  return Option.some(Match.value(kind).pipe(
     Match.when("Probability", (): DecisionModel.ProviderAnswer => ({ _tag: "Probability", probability: a.value as number })),
     Match.when("Classify", (): DecisionModel.ProviderAnswer => ({ _tag: "Classify", label: a.value as string, ...probabilities, ...confidence })),
     Match.when("Rate", (): DecisionModel.ProviderAnswer => ({ _tag: "Rate", rating: a.value as number, ...probabilities, ...confidence })),
     Match.exhaustive
-  )
+  ))
 }
 
 const detailOf = (a: Answer.Any): string | null =>
@@ -117,7 +118,7 @@ export const toDecisionModel: Effect.Effect<DecisionModel.DecisionModel, never, 
           input: Schema.Json,
           questions: entries.map(([id, d]) => [id, toQuestion(d)] as const)
         })
-        const input = options.state as Json
+        const input = options.state
         const prepared: Decision.Prepared = {
           _tag: "PreparedDecision",
           definition,
@@ -140,32 +141,28 @@ export const toDecisionModel: Effect.Effect<DecisionModel.DecisionModel, never, 
             )
           )
         )
-        const byId = result.answers as Readonly<Record<string, Answer.Any>>
-        const answers: Record<string, DecisionModel.ProviderAnswer> = {}
-        const notes: Record<string, Metadata["answers"][string]> = {}
-        let resolved: string | null = null
-        for (const [id, d] of entries) {
-          const a = byId[id]!
-          const mapped = toProviderAnswer(d._tag, a)
-          if (mapped !== undefined) answers[id] = mapped
-          notes[id] = { status: a.status, detail: detailOf(a), origin: a.origin }
-          resolved ??= a.origin.resolvedModel
-        }
+        const byId = result.answers
+        const settled = entries.map(([id, d]) => [id, d._tag, byId[id]!] as const)
+        const answers = Object.fromEntries(settled.flatMap(([id, kind, a]) =>
+          Option.toArray(Option.map(toProviderAnswer(kind, a), (mapped) => [id, mapped] as const))
+        ))
+        const notes = Object.fromEntries(settled.map(([id, , a]) => [id, { status: a.status, detail: detailOf(a), origin: a.origin }] as const))
+        const resolved = Arr.findFirst(settled, ([, , a]) => Option.fromNullOr(a.origin.resolvedModel))
         const metadata: Metadata = {
           deployment: result.deployment,
           model: result.model,
           fingerprint: result.fingerprint,
           answers: notes
         }
-        const requestId = [...result.attempts].reverse().find((e) => e.outcome === "ok")?.requestId ?? null
+        const requestId = Arr.findLast(result.attempts, (e) => e.outcome === "ok").pipe(Option.flatMap((e) => Option.fromNullOr(e.requestId)))
         return {
           answers,
           usage: result.usage,
-          modelId: resolved ?? result.model,
-          ...(requestId !== null ? { id: requestId } : {}),
+          modelId: Option.getOrElse(resolved, () => result.model),
+          ...Option.match(requestId, { onNone: () => ({}), onSome: (id) => ({ id }) }),
           metadata: { [METADATA_KEY]: metadata as unknown as JsonObject }
         }
-      })
+      }).pipe(releaseFrames)
   })
 })
 

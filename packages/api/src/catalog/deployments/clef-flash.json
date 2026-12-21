@@ -1,0 +1,14 @@
+{
+  "id": "clef-flash",
+  "description": "Cloudflare Clef Flash: Clef with a 24,576-token context window.",
+  "extends": "clef",
+  "defaultModel": "clef-flash",
+  "limits": { "requestTokens": { "value": 24576, "evidence": "exact", "note": "context window; longer text state is truncated silently" } },
+  "sources": [
+    "https://developers.cloudflare.com/ai/models/@cf/cloudflare/clef-flash/",
+    "https://developers.cloudflare.com/workers-ai/get-started/rest-api/",
+    "https://developers.cloudflare.com/workers-ai/platform/errors/",
+    "https://developers.cloudflare.com/workers-ai/platform/limits/",
+    "https://blog.cloudflare.com/clef-decision-models"
+  ]
+}

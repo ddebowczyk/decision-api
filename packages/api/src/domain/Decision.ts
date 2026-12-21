@@ -4,11 +4,12 @@
  *
  * @since 0.1.0
  */
-import { Effect, Schema } from "effect"
+import { Array as Arr, Effect, Option, Result, Schema } from "effect"
 import type * as Answer from "./Answer.ts"
+import { releaseFrames } from "./ErrorFrames.ts"
 import * as Image from "./Image.ts"
 import * as Identity from "./Identity.ts"
-import type { Json } from "../wire/Json.ts"
+import { type Json, ownCopy } from "../wire/Json.ts"
 import * as Question from "./Question.ts"
 
 /**
@@ -71,36 +72,41 @@ export class DefinitionError extends Schema.TaggedError<DefinitionError>()("Defi
   hint: Schema.String
 }) {}
 
-const fail = (definition: string, message: string, hint: string): never => {
-  throw new DefinitionError({ definition, message: `${definition}: ${message}`, hint })
+interface Problem {
+  readonly message: string
+  readonly hint: string
 }
 
-const findDuplicate = (xs: ReadonlyArray<string>): string | undefined => {
+const when = (condition: boolean, message: string, hint: string): ReadonlyArray<Problem> => (condition ? [{ message, hint }] : [])
+
+const duplicateIn = (xs: ReadonlyArray<string>): Option.Option<string> => {
   const seen = new Set<string>()
-  for (const x of xs) {
-    if (seen.has(x)) return x
-    seen.add(x)
-  }
-  return undefined
+  return Arr.findFirst(xs, (x) => seen.has(x) || !seen.add(x))
 }
 
-const validate = (name: string, questions: Entries): void => {
-  if (name.length === 0) fail("<unnamed>", "name is empty", "Give the decision a stable, non-empty name")
-  if (questions.length === 0) fail(name, "no questions", "Add at least one [id, question] entry")
-  const dup = findDuplicate(questions.map(([id]) => id))
-  if (dup !== undefined) fail(name, `duplicate question id "${dup}"`, "Question ids must be unique")
-  for (const [id, q] of questions) {
-    if (id.length === 0) fail(name, "empty question id", "Use a non-empty id such as \"refund\"")
-    if (q.kind === "choice" || q.kind === "score") {
-      const labels = Question.outcomes(q)
-      const what = q.kind === "choice" ? "options" : "levels"
-      if (labels.length < 2) fail(name, `question "${id}" needs at least two ${what}`, `Add ${what} to "${id}"`)
-      if (labels.some((l) => l.length === 0)) fail(name, `question "${id}" has an empty label`, "Labels must be non-empty")
-      const d = findDuplicate(labels)
-      if (d !== undefined) fail(name, `question "${id}" repeats label "${d}"`, "Labels must be unique within a question")
-    }
-  }
-}
+const duplicate = (xs: ReadonlyArray<string>, message: (x: string) => string, hint: string): ReadonlyArray<Problem> =>
+  Option.toArray(Option.map(duplicateIn(xs), (x) => ({ message: message(x), hint })))
+
+const labelProblems = (id: string, labels: ReadonlyArray<string>, what: "options" | "levels"): ReadonlyArray<Problem> => [
+  ...when(labels.length < 2, `question "${id}" needs at least two ${what}`, `Add ${what} to "${id}"`),
+  ...when(labels.includes(""), `question "${id}" has an empty label`, "Labels must be non-empty"),
+  ...duplicate(labels, (l) => `question "${id}" repeats label "${l}"`, "Labels must be unique within a question")
+]
+
+const problemsOf = (name: string, questions: Entries): ReadonlyArray<Problem> => [
+  ...when(name.length === 0, "name is empty", "Give the decision a stable, non-empty name"),
+  ...when(questions.length === 0, "no questions", "Add at least one [id, question] entry"),
+  ...duplicate(questions.map(([id]) => id), (id) => `duplicate question id "${id}"`, "Question ids must be unique"),
+  ...questions.flatMap(([id, q]) => [
+    ...when(id.length === 0, "empty question id", "Use a non-empty id such as \"refund\""),
+    ...Question.match<ReadonlyArray<Problem>>(q, {
+      choice: () => labelProblems(id, Question.outcomes(q), "options"),
+      score: () => labelProblems(id, Question.outcomes(q), "levels"),
+      boolean: () => [],
+      other: () => []
+    })
+  ])
+]
 
 /**
  * Define a decision. Question ids, option labels and level labels are inferred
@@ -128,7 +134,11 @@ export const make = <const Name extends string, S extends Schema.Constraint, con
     readonly questions: Qs
   }
 ): Definition<Name, S, Qs> => {
-  validate(name, options.questions)
+  const [problem] = problemsOf(name, options.questions)
+  if (problem !== undefined) {
+    const definition = name.length === 0 ? "<unnamed>" : name
+    throw new DefinitionError({ definition, message: `${definition}: ${problem.message}`, hint: problem.hint })
+  }
   return {
     _tag: "DecisionDefinition",
     name,
@@ -150,18 +160,19 @@ export const question = <D extends Any>(d: D, id: QuestionId<D>): Question.Any =
   return e[1]
 }
 
-/**
- * A definition with its input encoded to JSON and both identities computed.
- * Everything the pure planner needs.
- *
- * @since 0.1.0
- */
+/** @since 0.4.0 */
 export interface PrepareOptions {
   /** Require a decision operation that can abstain on boolean and choice questions. */
   readonly requireNativeAbstention?: true
   readonly images?: ReadonlyArray<Image.Input>
 }
 
+/**
+ * A definition with its input encoded to JSON and both identities computed.
+ * Everything the pure planner needs.
+ *
+ * @since 0.1.0
+ */
 export interface Prepared<D extends Any = Any> {
   readonly _tag: "PreparedDecision"
   readonly definition: D
@@ -173,7 +184,7 @@ export interface Prepared<D extends Any = Any> {
 }
 
 /**
- * The input did not encode with the definition's schema.
+ * The definition, input or images cannot be prepared for planning.
  *
  * @since 0.1.0
  */
@@ -183,6 +194,15 @@ export class PreparationError extends Schema.TaggedError<PreparationError>()("Pr
   hint: Schema.String,
   cause: Schema.Unknown
 }) {}
+
+const prepareImages = (images: ReadonlyArray<Image.Input>): Result.Result<ReadonlyArray<Image.Prepared>, Image.InvalidImage> =>
+  Result.all(images.map(Image.prepare))
+
+/** What the input identity covers: the state, and each image by digest. */
+const identified = (state: Json, images: ReadonlyArray<Image.Prepared>): Json =>
+  images.length === 0
+    ? state
+    : { state, images: images.map(({ dataBase64, format }) => ({ format, digest: Identity.sha256(dataBase64) })) }
 
 /**
  * Encode an input with the definition's canonical JSON codec
@@ -197,39 +217,37 @@ export const prepare = <D extends Any>(
   definition: D,
   input: Input<D>,
   options: PrepareOptions = {}
-): Effect.Effect<Prepared<D>, PreparationError, D["input"]["EncodingServices"]> =>
-  Schema.encodeEffect(Schema.toCodecJson(definition.input as Schema.Constraint))(input).pipe(
-    Effect.mapError((cause) =>
-      new PreparationError({
-        definition: definition.name,
-        message: `${definition.name}: input does not encode: ${cause.message}`,
-        hint: "Pass an input that matches the definition's input schema; the message names the failing path",
-        cause
-      })
-    ),
-    Effect.flatMap((encoded) => Effect.try({
+): Effect.Effect<Prepared<D>, PreparationError, D["input"]["EncodingServices"]> => {
+  const failure = (problem: string, hint: string) => (cause: unknown) =>
+    new PreparationError({ definition: definition.name, message: `${definition.name}: ${problem}: ${messageOf(cause)}`, hint, cause })
+  return Effect.gen(function*() {
+    const encoded = yield* Schema.encodeEffect(Schema.toCodecJson(definition.input))(input).pipe(
+      Effect.mapError(failure("input does not encode", "Pass an input that matches the definition's input schema; the message names the failing path"))
+    )
+    const images = yield* Effect.fromResult(prepareImages(options.images ?? [])).pipe(
+      Effect.mapError((e) => failure("invalid image input", e.hint)(e))
+    )
+    const own = yield* Effect.try({
       try: () => {
-        const json = encoded as Json
-        const images = options.images?.map(Image.prepare) ?? []
-        return {
-          _tag: "PreparedDecision" as const,
-          definition,
-          definitionId: Identity.definition(definition),
-          input: json,
-          inputId: Identity.input(images.length === 0 ? json : { state: json, images: images.map(({ format, dataBase64 }) => ({ format, digest: Identity.sha256(dataBase64) })) }),
-          ...(images.length > 0 ? { images } : {}),
-          ...(options.requireNativeAbstention === true ? { requireNativeAbstention: true as const } : {})
-        }
+        const state = ownCopy(encoded)
+        return { input: state, definitionId: Identity.definition(definition), inputId: Identity.input(identified(state, images)) }
       },
-      catch: (cause) => new PreparationError({
-        definition: definition.name,
-        message: `${definition.name}: invalid image input`,
-        hint: "Pass PNG or JPEG image bytes as canonical padded base64",
-        cause
-      })
-    })),
-    Effect.withSpan("Decision.prepare", { attributes: { "decision.name": definition.name } })
-  ) as Effect.Effect<Prepared<D>, PreparationError, D["input"]["EncodingServices"]>
+      catch: failure("cannot be identified", "Question texts and the encoded input must be plain JSON: no NaN, Infinity, functions or cycles")
+    })
+    return {
+      _tag: "PreparedDecision" as const,
+      definition,
+      ...own,
+      ...(images.length > 0 ? { images } : {}),
+      ...(options.requireNativeAbstention === true ? { requireNativeAbstention: true as const } : {})
+    }
+  }).pipe(
+    Effect.withSpan("Decision.prepare", { attributes: { "decision.name": definition.name } }),
+    releaseFrames
+  )
+}
+
+const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 
 const VALUE: Readonly<Record<string, string>> = {
   box: "normalized bounding box",

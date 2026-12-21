@@ -1,14 +1,22 @@
+import { Iterable, Number } from "effect"
+import runtime from "../catalog/runtime.json" with { type: "json" }
 import type { Snapshot, Limit } from "../providers/deployment.ts"
-import type { CallSpec, Codec } from "../wire/Codec.ts"
+import type { CallSpec } from "../wire/Codec.ts"
 import { stringify } from "../wire/Wire.ts"
+import type { CallSizes } from "./CallSizes.ts"
 
-const utf8 = new TextEncoder()
-export const bytes = (text: string): number => utf8.encode(text).length
+type Known = Exclude<Limit, "unknown">
+
+/** Whether a known limit is exceeded; an unknown limit never is. */
+export const exceeds = (actual: number, limit: Limit): limit is Known => limit !== "unknown" && actual > limit.value
 
 export const stateProblem = (state: CallSpec["state"], limit: Limit): string | undefined => {
   if (limit === "unknown") return undefined
-  const chars = Array.from(typeof state === "string" ? state : stringify(state)).length
-  return chars > limit.value ? `state has ${chars} characters, exceeding the ${limit.value}-character limit` : undefined
+  const text = typeof state === "string" ? state : stringify(state)
+  // UTF-16 length is never below the character count, so most states need no counting.
+  if (text.length <= limit.value) return undefined
+  const chars = Iterable.size(text)
+  return exceeds(chars, limit) ? `state has ${chars} characters, exceeding the ${limit.value}-character limit` : undefined
 }
 
 export interface Check {
@@ -20,28 +28,28 @@ export interface Check {
 }
 
 /**
- * One estimated token per three UTF-8 bytes of the encoded text-only request.
- * This is a sizing heuristic. Provider tokenizers and server-side framing are unknown.
+ * Tokens estimated from the UTF-8 size of the encoded text-only request
+ * (`sizing.bytesPerToken` in `catalog/runtime.json`). This is a sizing
+ * heuristic. Provider tokenizers and server-side framing are unknown.
  */
-export const check = (snapshot: Snapshot, codec: Codec, spec: CallSpec): Check => {
+export const check = (snapshot: Snapshot, sizes: CallSizes, questions: CallSpec["questions"]): Check => {
   const { requestTokens, questionTokens = "unknown" } = snapshot.limits
   if (requestTokens === "unknown" && questionTokens === "unknown") return {}
-  const { images, ...text } = spec
-  const media = images?.length ? codec.images?.estimateTokens?.(images) : 0
-  const estimate = (call: CallSpec) => Math.ceil(bytes(stringify(codec.encode(call))) / 3) + (media ?? 0)
-  const requestEstimate = estimate(text)
-  const questionEstimate = questionTokens === "unknown" ? undefined :
-    text.questions.reduce((max, question) => Math.max(max, estimate({ ...text, questions: [question] })), 0)
-  const info = {
+  const { images = [] } = sizes.base
+  const text = images.length > 0 ? sizes.textOnly() : sizes
+  const media = images.length > 0 ? sizes.codec.images?.estimateTokens?.(images) : 0
+  const estimate = (size: number) => Math.ceil(size / runtime.sizing.bytesPerToken) + (media ?? 0)
+  const requestEstimate = estimate(text.body(questions))
+  const questionEstimate = questionTokens === "unknown" ? 0 : estimate(Number.ReducerMax.combineAll(questions.map((question) => text.body([question]))))
+  const info: Check = {
     requestEstimate,
-    ...(questionEstimate === undefined ? {} : { questionEstimate }),
+    ...(questionTokens === "unknown" ? {} : { questionEstimate }),
     ...(media === undefined ? { imageTokensUnknown: true } : {})
   }
-  if (questionTokens !== "unknown" && questionEstimate! > questionTokens.value) {
+  if (exceeds(questionEstimate, questionTokens)) {
     return { ...info, problem: `per-question context estimate ${questionEstimate} exceeds ${questionTokens.value} tokens` }
   }
-  if (requestTokens !== "unknown" && requestEstimate > requestTokens.value) {
-    return { ...info, problem: `request context estimate ${requestEstimate} exceeds ${requestTokens.value} tokens`, splittable: true }
-  }
-  return info
+  return exceeds(requestEstimate, requestTokens)
+    ? { ...info, problem: `request context estimate ${requestEstimate} exceeds ${requestTokens.value} tokens`, splittable: true }
+    : info
 }

@@ -20,7 +20,7 @@ The example exercises two paths with a fake engine. An answered ticket routes to
 Download the package tarball from [GitHub Releases](https://github.com/ddebowczyk/decision-api/releases). For v0.3.0, install the archive alongside its Effect peer dependency.
 
 ```sh
-pnpm add ./decisions-api-0.4.0.tgz effect@4.1.7
+pnpm add ./decisions-api-0.5.0.tgz effect@4.1.7
 ```
 
 ## Documentation

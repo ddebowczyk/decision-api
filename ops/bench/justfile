@@ -16,3 +16,7 @@ json *args:
 # Run §9 scaling and soak check (fails on super-linear growth or heap retention).
 soak *args:
     node --expose-gc soak.ts "$@"
+
+# Check that long decision streams and many-call plans stay in bounded memory (about a minute).
+memory *args:
+    node --expose-gc memory-soak.ts "$@"

@@ -1,0 +1,32 @@
+{
+  "id": "microsoft",
+  "description": "Microsoft Foundry Decision models (`microsoft-decision-1.1`, `microsoft-decision-1`). Uses `https://{resource}.services.ai.azure.com/providers/microsoft/v1/systemone` (or pass `baseUrl` directly). Request `model` is your Foundry deployment name.",
+  "version": "2026-12-19",
+  "provider": "microsoft",
+  "codec": "system-one",
+  "baseUrl": "https://{resource}.services.ai.azure.com",
+  "path": "/providers/microsoft/v1/systemone",
+  "defaultModel": "microsoft-decision-1.1",
+  "pinnedModels": ["microsoft-decision-1", "microsoft-decision-1.1"],
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": "unknown" },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": "unknown" }
+  ],
+  "structuredDescriptions": true,
+  "structuredState": true,
+  "booleanCriteria": true,
+  "retryableStatuses": [429, 500, 502, 503, 504],
+  "verification": "documented",
+  "sources": [
+    "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision",
+    "https://commandline.microsoft.com/microsoft-decision-1-model-foundry/"
+  ],
+  "env": {
+    "prefix": "MICROSOFT_FOUNDRY",
+    "apiKey": ["AZURE_API_KEY", "MICROSOFT_FOUNDRY_API_KEY", "AZURE_ENTRA_TOKEN"],
+    "urlParams": { "resource": "AZURE_FOUNDRY_RESOURCE" }
+  }
+}

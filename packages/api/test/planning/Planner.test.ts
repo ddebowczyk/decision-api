@@ -28,7 +28,7 @@ describe("Planner.plan grouping", () => {
     const p = ok(Planner.plan(triage, Deployment.typesafe))
     assert.strictEqual(p.calls.length, 1)
     assert.deepStrictEqual(p.calls[0]!.questionIds, ["refund", "team", "urgency"])
-    assert.strictEqual(p.model, "jev-latest")
+    assert.strictEqual(p.model, Deployment.typesafe.defaultModel)
     assert.strictEqual(p.calls[0]!.body, Wire.stringify(SystemOne.codec.encode(p.calls[0]!.spec)))
     assert.deepStrictEqual(p.lowerings, [])
   })
@@ -109,7 +109,7 @@ describe("Planner.plan identity and preview", () => {
   it("is deterministic and fingerprints model and lowerings", () => {
     const a = ok(Planner.plan(triage, Deployment.typesafe))
     assert.deepStrictEqual(ok(Planner.plan(triage, Deployment.typesafe)), a)
-    assert.notStrictEqual(ok(Planner.plan(triage, Deployment.typesafe, { model: "jev-preview" })).fingerprint, a.fingerprint)
+    assert.notStrictEqual(ok(Planner.plan(triage, Deployment.typesafe, { model: "jev-latest" })).fingerprint, a.fingerprint)
     assert.match(a.fingerprint, /^exe1:/)
     assert.match(a.calls[0]!.callId, /^call-[0-9a-f]{12}-0$/)
   })
@@ -120,5 +120,19 @@ describe("Planner.plan identity and preview", () => {
     assert.strictEqual(v["deployment"], Deployment.key(Deployment.openai))
     assert.notInclude(JSON.stringify(v), "Double charge")
     assert.include(JSON.stringify(Planner.preview(p, { bodies: true })), "Double charge")
+  })
+})
+
+describe("plan size", () => {
+  it("a call writes its body when asked, so a plan does not hold one copy of the state per call", () => {
+    const wide = Decision.make("wide", { revision: "1", input: Schema.String, questions: [["a", Q.boolean("A?")], ["b", Q.boolean("B?")]] })
+    const prepared = Effect.runSync(Decision.prepare(wide, "state"))
+    const plan = Result.getOrThrow(Planner.plan(prepared, Deployment.perplexity, { allow: ["split-for-isolation"] }))
+    assert.strictEqual(plan.calls.length, 2)
+    for (const call of plan.calls) {
+      assert.isUndefined(Object.getOwnPropertyDescriptor(call, "body")?.value)
+      assert.strictEqual(Wire.byteLength(call.body), call.bytes)
+      assert.strictEqual(JSON.parse(JSON.stringify(call)).body, call.body)
+    }
   })
 })

@@ -20,7 +20,7 @@ const Triage = Decision.make("ticket-triage", {
   ]
 })
 
-const TypeSafe = Engine.layerFor(Provider.typesafe({ model: "jev-latest" }))
+const TypeSafe = Engine.layerFor(Provider.typesafe())
 const OpenAi = Engine.layerFor(Provider.openai({ allow: ["stringify-state"] }))
 
 const program = Effect.gen(function*() {

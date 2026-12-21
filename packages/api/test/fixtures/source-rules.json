@@ -1,0 +1,16 @@
+{
+  "maxLines": 500,
+  "forbidden": [
+    { "name": "model or snapshot version", "pattern": "[\"'`](?:[a-z]+/)?(?:jev|sage|mercury|gpt|gemini-decision|levanto-sage|clef|span)-[0-9][^\"'`]*[\"'`]", "fix": "put it in src/catalog/deployments" },
+    { "name": "dated version", "pattern": "[\"'`]20[0-9]{2}-[0-9]{2}-[0-9]{2}[\"'`]", "fix": "put it in src/catalog/deployments" },
+    { "name": "provider URL", "pattern": "[\"'`]https?://", "fix": "put it in src/catalog/deployments" },
+    { "name": "async function or await", "pattern": "\\b(?:async|await)\\b", "fix": "use Effect.gen" },
+    { "name": "Promise", "pattern": "\\bnew Promise\\b|\\bPromise\\.", "fix": "use Effect" },
+    { "name": "loop over yields", "pattern": "for \\([^\\n]*yield\\*", "fix": "use Result.all or Effect.forEach" },
+    { "name": "switch", "pattern": "\\bswitch \\(", "fix": "use Match or Question.match" },
+    { "name": "try/catch block", "pattern": "\\btry \\{", "fix": "use Result.try or Effect.try" },
+    { "name": "ambient clock or randomness", "pattern": "\\bDate\\.now|\\bnew Date\\(|\\bMath\\.random", "fix": "use Clock and Random" },
+    { "name": "structural tag check", "pattern": "[\"']_?[a-zA-Z]+[\"'] in [a-z]", "fix": "use a tagged value or Predicate.hasProperty" },
+    { "name": "Node-only import", "pattern": "from [\"']node:", "fix": "take the capability as an Effect service" }
+  ]
+}

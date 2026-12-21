@@ -14,10 +14,11 @@
  *
  * @since 0.1.0
  */
-import { Result, Schema } from "effect"
+import { Array as Arr, Option, Predicate, Result, Schema } from "effect"
+import limits from "../../catalog/wire/respan.json" with { type: "json" }
 import * as Codec from "../../wire/Codec.ts"
-import { isJsonObject, type Json, type JsonObject } from "../../wire/Json.ts"
-import type * as Question from "../../domain/Question.ts"
+import { isJsonObject, type JsonObject } from "../../wire/Json.ts"
+import * as Question from "../../domain/Question.ts"
 import * as Wire from "../../wire/Wire.ts"
 
 /**
@@ -45,56 +46,53 @@ export const Span = Schema.Struct({
   output: Message
 })
 
+const ID = "respan"
 const isSpan = Schema.is(Span)
-
-/** Minimum definition length, from the API schema. */
-const MIN_DEFINITION = 3
+const { minDefinitionChars } = limits
 
 const text = (d: Question.Description): string => (typeof d === "string" ? d.trim() : Wire.stringify(d))
 
-const definitionOf = (q: Question.BooleanQuestion): string =>
+const definitionOf = ({ criteria, instructions }: Question.BooleanQuestion): string =>
   [
-    text(q.instructions),
-    ...(q.criteria?.true !== undefined ? [`Present when: ${text(q.criteria.true)}`] : []),
-    ...(q.criteria?.false !== undefined ? [`Absent when: ${text(q.criteria.false)}`] : [])
+    text(instructions),
+    ...(criteria?.true !== undefined ? [`Present when: ${text(criteria.true)}`] : []),
+    ...(criteria?.false !== undefined ? [`Absent when: ${text(criteria.false)}`] : [])
   ].join("\n")
 
-const preflight = (spec: Codec.CallSpec): ReadonlyArray<Codec.Problem> => {
-  const problems: Array<Codec.Problem> = []
-  if (!isSpan(spec.state)) {
-    problems.push({
-      problem: "RESPAN needs a conversation span as input: { input: [{ role, content }], output: { role, content } }",
-      hint: "Use Respan.Span as the definition's input schema, or map your input to that shape"
-    })
-  }
-  for (const { id, question } of spec.questions) {
-    if (question.kind === "boolean" && definitionOf(question as Question.BooleanQuestion).length < MIN_DEFINITION) {
-      problems.push({ problem: `behavior "${id}" needs a definition of at least ${MIN_DEFINITION} characters`, hint: "Describe the behavior to look for in a sentence" })
-    }
-  }
-  return problems
-}
+/** Fold for a format that carries boolean questions only. */
+const booleanOr = <A>(q: Question.Any, onBoolean: (q: Question.BooleanQuestion) => A, other: (q: Question.Any) => A): A =>
+  Question.match(q, { boolean: onBoolean, choice: other, score: other, other })
 
-const Envelope = Schema.Struct({
+const preflight = ({ questions, state }: Codec.CallSpec): ReadonlyArray<Codec.Problem> => [
+  ...(isSpan(state) ? [] : [{
+    problem: "RESPAN needs a conversation span as input: { input: [{ role, content }], output: { role, content } }",
+    hint: "Use Respan.Span as the definition's input schema, or map your input to that shape"
+  }]),
+  ...questions.filter(({ question }) => booleanOr(question, (q) => definitionOf(q).length < minDefinitionChars, () => false)).map(({ id }) => ({
+    problem: `behavior "${id}" needs a definition of at least ${minDefinitionChars} characters`,
+    hint: "Describe the behavior to look for in a sentence"
+  }))
+]
+
+const decodeEnvelope = Codec.envelopeDecoder(ID, Schema.Struct({
   model: Schema.optionalKey(Schema.String),
   results: Schema.Array(Schema.Unknown),
   usage: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown))
-})
-const decodeEnvelope = Schema.decodeUnknownResult(Envelope)
+}))
 
-const native = (fields: JsonObject): Codec.DecodedAnswer["native"] => ({ confidence: undefined, fields })
+const native = (fields: JsonObject): Codec.DecodedAnswer["native"] => ({ ...Codec.noNative, fields })
 
 const decodeResult = (raw: JsonObject): Codec.DecodedAnswer => {
-  const [present, absent, unobservable] = [raw["p_present"], raw["p_absent"], raw["p_not_observable"]]
-  if (typeof present !== "number" || typeof absent !== "number" || typeof unobservable !== "number") {
-    return { _tag: "Malformed", problem: "p_present, p_absent and p_not_observable must be numbers", native: native(raw) }
-  }
-  return {
-    _tag: "Candidate",
-    candidate: { probabilities: [["true", present], ["false", absent]], undetermined: unobservable },
-    native: native(raw)
-  }
+  const { p_absent: absent, p_not_observable: undetermined, p_present: present } = raw
+  return typeof present === "number" && typeof absent === "number" && typeof undetermined === "number"
+    ? Codec.DecodedAnswer.Candidate({ candidate: { probabilities: [["true", present], ["false", absent]], undetermined }, native: native(raw) })
+    : Codec.malformed("p_present, p_absent and p_not_observable must be numbers", native(raw))
 }
+
+const decodeResults = (id: string) => (found: Arr.NonEmptyReadonlyArray<JsonObject>): Codec.DecodedAnswer =>
+  found.length > 1
+    ? Codec.malformed(`${found.length} results for behavior "${id}"`, native({ results: found }))
+    : decodeResult(found[0])
 
 /**
  * The RESPAN span-01 codec, version 1.
@@ -102,45 +100,34 @@ const decodeResult = (raw: JsonObject): Codec.DecodedAnswer => {
  * @since 0.1.0
  */
 export const codec: Codec.Codec = {
-  id: "respan",
+  id: ID,
   version: "1",
   preflight,
   encode: (spec) =>
     Wire.obj([
       ["model", spec.model],
       ["span", spec.state],
-      [
-        "behaviors",
-        spec.questions.map(({ id, question }) => {
-          if (question.kind !== "boolean") throw new TypeError(`Respan: no encoder for ${question.kind}; the planner should have rejected it`)
-          return Wire.obj([["id", id], ["definition", definitionOf(question as Question.BooleanQuestion)]])
-        })
-      ]
+      ["behaviors", spec.questions.map(({ id, question }) =>
+        booleanOr<Wire.Value>(
+          question,
+          (q) => Wire.obj([["id", id], ["definition", definitionOf(q)]]),
+          ({ kind }) => Codec.unencodable(ID, `a ${kind} question`)
+        ))]
     ]),
-  decode: (spec, body) => {
-    const r = decodeEnvelope(body)
-    if (Result.isFailure(r)) return Result.fail(new Codec.CodecError({ codec: "respan", message: r.failure.message }))
-    const byId = new Map<string, Array<JsonObject>>()
-    for (const x of r.success.results) {
-      if (isJsonObject(x) && typeof x["id"] === "string") byId.set(x["id"], [...(byId.get(x["id"]) ?? []), x])
-    }
-    const answers = new Map<string, Codec.DecodedAnswer>()
-    for (const { id } of spec.questions) {
-      const found = byId.get(id)
-      if (found === undefined) continue
-      answers.set(id, found.length > 1
-        ? { _tag: "Malformed", problem: `${found.length} results for behavior "${id}"`, native: native({ results: found as Array<Json> }) }
-        : decodeResult(found[0]!))
-    }
-    const u = r.success.usage
-    const input = u === undefined ? undefined : Codec.finiteOrUndefined(u["input_tokens"])
-    return Result.succeed({
-      reportedModel: r.success.model ?? null,
-      answers,
-      usage: u === undefined
-        ? Codec.unknownUsage
+  decode: (spec, body) =>
+    Result.map(decodeEnvelope(body), ({ model, results, usage }) => {
+      // Prefixed, so an id such as "constructor" never meets an inherited member.
+      const byKey = Arr.groupBy(
+        results.filter(isJsonObject).filter((r): r is JsonObject & { readonly id: string } => Predicate.isString(r["id"])),
+        (r) => `id:${r.id}`
+      )
+      return {
+        reportedModel: model ?? null,
+        answers: Codec.answersOf(spec, ({ id }) => Option.map(Option.fromUndefinedOr(byKey[`id:${id}`]), decodeResults(id))),
         // Output is not generated and not reported.
-        : { inputTokens: input, outputTokens: undefined, totalTokens: undefined, fields: u as JsonObject }
+        usage: usage === undefined
+          ? Codec.unknownUsage
+          : { ...Codec.usageOf(usage, Codec.TOKEN_FIELDS), outputTokens: undefined, totalTokens: undefined }
+      }
     })
-  }
 }

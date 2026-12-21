@@ -10,7 +10,8 @@
  *
  * @since 0.1.0
  */
-import { Match } from "effect"
+import { Option, Result } from "effect"
+import runtime from "../catalog/runtime.json" with { type: "json" }
 import * as Box from "./Box.ts"
 import * as Evidence from "./Evidence.ts"
 import * as Question from "./Question.ts"
@@ -53,119 +54,114 @@ export interface Invalid {
 export type Verdict = Valid | Invalid
 
 /** Below this (float32 rounding), mass is treated as exactly 1: not rescaled, not a correction. */
-const EXACT = 1e-6
+const EXACT = runtime.validation.exactMass
 
-const invalid = (problem: string): Invalid => ({ _tag: "Invalid", problem })
+interface Checked {
+  readonly distribution: Evidence.FiniteDistribution<string>
+  readonly corrections: ReadonlyArray<string>
+}
 
-type DistributionResult = Invalid | { readonly d: Evidence.FiniteDistribution<string>; readonly corrections: ReadonlyArray<string> }
+/** An accepted value, or the problem with the answer. */
+type Outcome = Result.Result<Omit<Valid, "_tag">, string>
+
+const inUnitInterval = (p: number): boolean => Number.isFinite(p) && p >= 0 && p <= 1
 
 const scaleInPlace = (outcomes: ReadonlyArray<string>, probabilities: Record<string, number>, sum: number): void => {
-  for (let i = 0; i < outcomes.length; i++) {
-    const o = outcomes[i]!
-    probabilities[o] = probabilities[o]! / sum
-  }
+  for (const o of outcomes) probabilities[o] = probabilities[o]! / sum
 }
 
-const collectProbabilities = (
+const UNSEEN = -1
+
+/** Every outcome exactly once, each in [0, 1]. Loops over one record: answers with thousands of outcomes are a hot path. */
+const collect = (
   outcomes: ReadonlyArray<string>,
   given: ReadonlyArray<readonly [string, number]>
-): Invalid | { readonly probabilities: Record<string, number>; readonly sum: number } => {
+): Result.Result<{ readonly probabilities: Record<string, number>; readonly sum: number }, string> => {
   const probabilities: Record<string, number> = {}
-  const expectedCount = outcomes.length
-  for (let i = 0; i < expectedCount; i++) probabilities[outcomes[i]!] = -1
-
-  let seenCount = 0
+  for (const o of outcomes) {
+    // Assigning "__proto__" would set the prototype instead of adding the label.
+    if (o === "__proto__") Object.defineProperty(probabilities, o, { value: UNSEEN, writable: true, enumerable: true, configurable: true })
+    else probabilities[o] = UNSEEN
+  }
   let sum = 0
-  for (let i = 0; i < given.length; i++) {
-    const [o, p] = given[i]!
-    if (!Object.hasOwn(probabilities, o)) return invalid(`unknown outcome "${o}"`)
-    if (probabilities[o] !== -1) return invalid(`outcome "${o}" given twice`)
-    if (!Number.isFinite(p) || p < 0 || p > 1) return invalid(`probability of "${o}" out of range: ${p}`)
+  for (const [o, p] of given) {
+    if (!Object.hasOwn(probabilities, o)) return Result.fail(`unknown outcome "${o}"`)
+    if (probabilities[o] !== UNSEEN) return Result.fail(`outcome "${o}" given twice`)
+    if (!inUnitInterval(p)) return Result.fail(`probability of "${o}" out of range: ${p}`)
     probabilities[o] = p
     sum += p
-    seenCount++
   }
-  if (seenCount !== expectedCount) {
-    const missing = outcomes.filter((o) => probabilities[o] === -1)
-    return invalid(`missing outcomes: ${missing.join(", ")}`)
-  }
-  return { probabilities, sum }
+  if (given.length === outcomes.length) return Result.succeed({ probabilities, sum })
+  return Result.fail(`missing outcomes: ${outcomes.filter((o) => probabilities[o] === UNSEEN).join(", ")}`)
 }
 
-const finalizeUndetermined = (
-  outcomes: ReadonlyArray<string>,
-  probabilities: Record<string, number>,
-  sum: number,
-  tolerance: number,
-  undetermined: number
-): DistributionResult => {
-  if (!Number.isFinite(undetermined) || undetermined < 0 || undetermined > 1) return invalid(`undetermined mass out of range: ${undetermined}`)
-  const total = sum + undetermined
-  if (Math.abs(total - 1) > tolerance) {
-    return invalid(`probabilities sum to ${sum} with undetermined ${undetermined}, outside tolerance ${tolerance}`)
-  }
-  if (sum <= EXACT) return invalid(`cannot be determined from the input (undetermined ${undetermined})`)
-  scaleInPlace(outcomes, probabilities, sum)
-  return {
-    d: Evidence.finite(outcomes, probabilities, undetermined),
-    corrections: Math.abs(total - 1) > EXACT ? [`renormalized: probabilities and undetermined summed to ${total}`] : []
-  }
-}
-
-const distribution = (
+const checkDistribution = (
   outcomes: ReadonlyArray<string>,
   given: ReadonlyArray<readonly [string, number]>,
   tolerance: number,
   undetermined: number | undefined
-): DistributionResult => {
-  const collected = collectProbabilities(outcomes, given)
-  if ("_tag" in collected) return collected
-  const { probabilities, sum } = collected
-  if (undetermined !== undefined) {
-    return finalizeUndetermined(outcomes, probabilities, sum, tolerance, undetermined)
-  }
-  const off = Math.abs(sum - 1)
-  if (off > tolerance) return invalid(`probabilities sum to ${sum}, outside tolerance ${tolerance}`)
-  const rescale = off > EXACT
-  if (rescale) scaleInPlace(outcomes, probabilities, sum)
-  return {
-    d: Evidence.finite(outcomes, probabilities),
-    corrections: rescale ? [`renormalized: probabilities summed to ${sum}`] : []
-  }
+): Result.Result<Checked, string> =>
+  Result.flatMap(collect(outcomes, given), ({ probabilities, sum }) => {
+    if (undetermined !== undefined && !inUnitInterval(undetermined)) return Result.fail(`undetermined mass out of range: ${undetermined}`)
+    const total = sum + (undetermined ?? 0)
+    const off = Math.abs(total - 1)
+    if (off > tolerance) {
+      return Result.fail(`probabilities sum to ${sum}${undetermined === undefined ? "" : ` with undetermined ${undetermined}`}, outside tolerance ${tolerance}`)
+    }
+    if (undetermined !== undefined && sum <= EXACT) return Result.fail(`cannot be determined from the input (undetermined ${undetermined})`)
+    if (undetermined !== undefined || off > EXACT) scaleInPlace(outcomes, probabilities, sum)
+    return Result.succeed({
+      distribution: Evidence.finite(outcomes, probabilities, undetermined),
+      corrections: off > EXACT ? [`renormalized: probabilities${undetermined === undefined ? "" : " and undetermined"} summed to ${total}`] : []
+    })
+  })
+
+const labelOnly = (outcomes: ReadonlyArray<string>, label: string | undefined): Outcome => {
+  if (label === undefined) return Result.fail("choice answer has no label and no distribution")
+  return outcomes.includes(label)
+    ? Result.succeed({ value: label, evidence: Evidence.labelOnly, corrections: [] })
+    : Result.fail(`unknown label "${label}"`)
 }
 
-const finiteAnswer = (q: Question.Any, c: Candidate, tolerance: number): Verdict => {
+/** The given label when it is a most probable outcome, else the mode. */
+const chosen = ({ corrections, distribution: evidence }: Checked, label: string | undefined, tolerance: number): Outcome => {
+  const mode = Evidence.mode(evidence)
+  const value = label ?? mode
+  if (!Object.hasOwn(evidence.probabilities, value)) return Result.fail(`unknown label "${value}"`)
+  return evidence.probabilities[value]! < evidence.probabilities[mode]! - tolerance
+    ? Result.fail(`label "${value}" inconsistent with its distribution (mode is "${mode}")`)
+    : Result.succeed({ value, evidence, corrections })
+}
+
+const rated = ({ corrections, distribution: evidence }: Checked, native: number | undefined, tolerance: number): Outcome => {
+  const value = Evidence.expectedIndex(evidence)
+  const disagrees = native !== undefined && Math.abs(native - value) > tolerance
+  return Result.succeed({
+    value,
+    evidence,
+    corrections: disagrees ? [...corrections, `native score ${native} replaced by recomputed ${value}`] : corrections
+  })
+}
+
+const finiteAnswer = (q: Question.Any, c: Candidate, tolerance: number): Outcome => {
   const outcomes = Question.outcomes(q)
   if (c.probabilities === undefined) {
-    if (q.kind !== "choice") return invalid(`${q.kind} answer has no distribution`)
-    if (c.label === undefined) return invalid("choice answer has no label and no distribution")
-    if (!outcomes.includes(c.label)) return invalid(`unknown label "${c.label}"`)
-    return { _tag: "Valid", value: c.label, evidence: Evidence.labelOnly, corrections: [] }
+    return q.kind === "choice" ? labelOnly(outcomes, c.label) : Result.fail(`${q.kind} answer has no distribution`)
   }
-  const r = distribution(outcomes, c.probabilities, tolerance, c.undetermined)
-  if ("_tag" in r) return r
-  const { d, corrections } = r
-  return Match.value(q.kind).pipe(
-    Match.when("boolean", (): Verdict => ({ _tag: "Valid", value: d.probabilities["true"], evidence: d, corrections })),
-    Match.when("score", (): Verdict => {
-      const value = Evidence.expectedIndex(d)
-      const notes = c.nativeScore !== undefined && Math.abs(c.nativeScore - value) > tolerance
-        ? [`native score ${c.nativeScore} replaced by recomputed ${value}`]
-        : []
-      return { _tag: "Valid", value, evidence: d, corrections: [...corrections, ...notes] }
-    }),
-    Match.orElse((): Verdict => {
-      const mode = Evidence.mode(d)
-      if (c.label === undefined) return { _tag: "Valid", value: mode, evidence: d, corrections }
-      if (!Object.hasOwn(d.probabilities, c.label)) return invalid(`unknown label "${c.label}"`)
-      const top = d.probabilities[mode]!
-      if (d.probabilities[c.label]! < top - tolerance) {
-        return invalid(`label "${c.label}" inconsistent with its distribution (mode is "${mode}")`)
-      }
-      return { _tag: "Valid", value: c.label, evidence: d, corrections }
-    })
-  )
+  return Result.flatMap(checkDistribution(outcomes, c.probabilities, tolerance, c.undetermined), (checked) =>
+    Question.match<Outcome>(q, {
+      boolean: () => Result.succeed({ value: checked.distribution.probabilities["true"], evidence: checked.distribution, corrections: checked.corrections }),
+      score: () => rated(checked, c.nativeScore, tolerance),
+      choice: () => chosen(checked, c.label, tolerance),
+      other: () => chosen(checked, c.label, tolerance)
+    }))
 }
+
+const boxAnswer = (candidate: unknown): Outcome =>
+  Option.match(Box.decode(candidate), {
+    onNone: () => Result.fail("invalid bounding box"),
+    onSome: (value) => Result.succeed({ value, evidence: Evidence.spatial, corrections: [] })
+  })
 
 /**
  * Validate one decoded answer against its question.
@@ -179,8 +175,8 @@ const finiteAnswer = (q: Question.Any, c: Candidate, tolerance: number): Verdict
  *
  * @since 0.1.0
  */
-export const answer = (q: Question.Any, c: Candidate, tolerance: number): Verdict => {
-  if (q.kind !== "box") return finiteAnswer(q, c, tolerance)
-  const box = Box.decode(c.box)
-  return box === undefined ? invalid("invalid bounding box") : { _tag: "Valid", value: box, evidence: Evidence.spatial, corrections: [] }
-}
+export const answer = (q: Question.Any, c: Candidate, tolerance: number): Verdict =>
+  Result.match(q.kind === "box" ? boxAnswer(c.box) : finiteAnswer(q, c, tolerance), {
+    onFailure: (problem): Verdict => ({ _tag: "Invalid", problem }),
+    onSuccess: (valid): Verdict => ({ _tag: "Valid", ...valid })
+  })

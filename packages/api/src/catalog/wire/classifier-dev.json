@@ -1,0 +1,15 @@
+{
+  "tier": "fast",
+  "maxItemChars": 32000,
+  "maxLabelChars": 200,
+  "maxInstructionChars": 4000,
+  "labels": {
+    "true": "yes",
+    "false": "no"
+  },
+  "sentences": {
+    "boolean": "Choose yes when the criterion holds and no otherwise.",
+    "choice": "Choose exactly one label.",
+    "score": "Choose exactly one ordered level, from lowest to highest."
+  }
+}

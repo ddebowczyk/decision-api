@@ -1,0 +1,16 @@
+{
+  "snapshot": {
+    "_tag": "DeploymentSnapshot",
+    "envelope": "none",
+    "auth": { "scheme": "bearer" },
+    "aliases": {},
+    "limits": { "questionsPerCall": "unknown", "bodyBytes": "unknown", "requestTokens": "unknown", "stateChars": "unknown" },
+    "tolerance": 0.001,
+    "toleranceSource": "assumed"
+  },
+  "provider": {
+    "timeoutMillis": 60000,
+    "concurrency": 4,
+    "retry": { "times": 2, "baseMillis": 250, "maxMillis": 10000 }
+  }
+}

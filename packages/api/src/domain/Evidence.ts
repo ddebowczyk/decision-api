@@ -63,13 +63,8 @@ export const labelOnly: LabelOnly = { kind: "label-only" }
  *
  * @since 0.1.0
  */
-export const mode = <L extends string>(d: FiniteDistribution<L>): L => {
-  let best = d.outcomes[0] as L
-  for (const o of d.outcomes) {
-    if (d.probabilities[o] > d.probabilities[best]) best = o
-  }
-  return best
-}
+export const mode = <L extends string>(d: FiniteDistribution<L>): L =>
+  d.outcomes.reduce((best, o) => d.probabilities[o] > d.probabilities[best] ? o : best)
 
 /**
  * Probability-weighted mean of the outcome indices (0-based).

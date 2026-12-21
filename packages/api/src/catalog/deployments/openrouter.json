@@ -1,0 +1,40 @@
+{
+  "id": "openrouter",
+  "description": "OpenRouter System One gateway (`POST https://openrouter.ai/api/v1/systemone`). Routes to multiple upstream decision models; limits and upstream grouping vary by selected model. ",
+  "version": "2026-12-21",
+  "provider": "openrouter",
+  "codec": "system-one",
+  "baseUrl": "https://openrouter.ai/api",
+  "path": "/v1/systemone",
+  "defaultModel": "typesafe/jev-1.16",
+  "pinnedModels": [
+    "typesafe/jev-1.13",
+    "typesafe/jev-1.14",
+    "typesafe/jev-1.16",
+    "inception/mercury-decide",
+    "inception/mercury-decide:free",
+    "liquid/d1",
+    "liquid/d1-ultra",
+    "microsoft/microsoft-decision-1",
+    "cloudflare/clef",
+    "cloudflare/clef-flash",
+    "nace-ai/drex-v1.5",
+    "nace-ai/drex-v2.0",
+    "upstage/solar-decide"
+  ],
+  "aliases": { "jev-latest": null },
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": "unknown" },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": "unknown" }
+  ],
+  "structuredDescriptions": true,
+  "structuredState": true,
+  "booleanCriteria": true,
+  "retryableStatuses": [429, 500, 502, 503, 504],
+  "verification": "live-tested",
+  "sources": ["https://openrouter.ai/docs/guides/community/typesafe-sdk", "https://openrouter.ai/rankings/decisions"],
+  "env": { "prefix": "OPENROUTER", "apiKey": ["OPENROUTER_API_KEY"] }
+}

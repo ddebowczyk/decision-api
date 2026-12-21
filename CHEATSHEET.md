@@ -29,7 +29,9 @@ console.log(team.status === "answered" ? team.value : team.status)
 | Need | Use |
 | --- | --- |
 | Inspect without credentials or HTTP | `Decision.prepare` → `Planner.plan` → `Planner.preview` on success. On failure read `reason` and `hint`. |
-| Call a provider | Supply `Engine.layerFor(Provider.typesafe({ model: "jev-1.14.0" }))` and `FetchHttpClient.layer` from `effect/http`. |
+| Call a provider | Supply `Engine.layerFor(Provider.typesafe())` and `FetchHttpClient.layer` from `effect/http`. |
+| Set model, URL, timeout or retries from the environment | `Engine.layerConfig(Provider.fromConfig(Deployment.typesafe))` reads `TYPESAFE_DEFAULT_MODEL`, `TYPESAFE_BASE_URL` and so on. |
+| Use a model or endpoint the library does not ship | Write a JSON record and use `Deployment.load` or `Deployment.decode` with `Provider.fromDeployment`. |
 | Handle partial results | Switch on `answer.status`. Read `value` and `evidence` for `answered`, `reason` for `abstained` or `refused`, and `problem` for `error`. |
 | Require all values | `Engine.decideAll` returns values keyed by question ID or fails with `DecisionIncomplete` for partial results. |
 | Send images | Pass `{ images: [{ format: "png", dataBase64 }] }` as the third argument to `Engine.decide`. Use the direct engine for images. |
