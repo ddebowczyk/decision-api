@@ -1,0 +1,58 @@
+{
+  "id": "typesafe",
+  "description": "TypeSafe Jev, hosted. Independent questions; structured state and descriptions.",
+  "version": "2026-12-21",
+  "provider": "typesafe",
+  "codec": "typesafe-system-one",
+  "baseUrl": "https://api.typesafe.ai",
+  "path": "/v1/systemone",
+  "defaultModel": "jev-1.16.0",
+  "pinnedModels": ["jev-1.13.0", "jev-1.14.0", "jev-1.16.0"],
+  "aliases": { "jev-latest": "jev-1.14.0", "jev-preview": "jev-1.16.0" },
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 255, "evidence": "exact" } },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 10, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": true,
+  "structuredState": true,
+  "booleanCriteria": true,
+  "limits": {
+    "bodyBytes": { "value": 33554432, "evidence": "exact" },
+    "requestTokens": { "value": 64000, "evidence": "exact" },
+    "questionTokens": { "value": 32000, "evidence": "exact" }
+  },
+  "retryableStatuses": [429, 529],
+  "verification": "live-tested",
+  "sources": ["https://docs.typesafe.ai/api.md", "https://docs.typesafe.ai/models", "https://docs.typesafe.ai/images", "https://docs.typesafe.ai/changelog"],
+  "notes": [
+    "The default is pinned: jev-1.16.0 is the first long-term-support model (at least until 2028-12-16), while jev-latest still resolved to jev-1.14.0 on 2026-12-21.",
+    "Answers and probabilities can shift between versions; re-check tuned thresholds before changing the pin."
+  ],
+  "env": { "prefix": "TYPESAFE", "apiKey": ["TYPESAFE_API_KEY"] },
+  "models": {
+    "jev-1.13.0": {
+      "features": { "images": { "support": "supported", "adapterSupport": "supported", "constraints": { "experimental": true, "placement": "before-state" } } }
+    },
+    "jev-1.14.0": {
+      "features": {
+        "images": { "support": "supported", "adapterSupport": "supported", "constraints": { "experimental": true, "placement": "before-state" } },
+        "box": { "support": "supported", "adapterSupport": "supported", "constraints": { "experimental": true, "imageRequired": true } }
+      },
+      "primitives": [{ "kind": "box", "version": "1", "minOutcomes": 0, "maxOutcomes": "unknown" }]
+    },
+    "jev-1.16.0": {
+      "features": {
+        "images": { "support": "supported", "adapterSupport": "supported", "constraints": { "experimental": true, "placement": "before-state" } },
+        "box": { "support": "supported", "adapterSupport": "supported", "constraints": { "experimental": true, "imageRequired": true } }
+      },
+      "primitives": [{ "kind": "box", "version": "1", "minOutcomes": 0, "maxOutcomes": "unknown" }]
+    }
+  },
+  "longContext": {
+    "headers": { "TypeSafe-Danger-Zone-Long-Context": "true" },
+    "limits": { "requestTokens": { "value": 262144, "evidence": "exact" }, "questionTokens": { "value": 262144, "evidence": "exact" } }
+  }
+}

@@ -4,7 +4,7 @@
  *
  * @since 0.1.0
  */
-import { Context, Effect, Layer, Ref } from "effect"
+import { Array as Arr, Chunk, Context, Effect, Layer, Option, Predicate, Record, Ref } from "effect"
 import { HttpClient, HttpClientError, type HttpClientRequest, HttpClientResponse } from "effect/http"
 
 /**
@@ -43,7 +43,7 @@ const bodyText = (req: HttpClientRequest.HttpClientRequest): string | undefined 
 const CREDENTIAL = /^(authorization|proxy-authorization|cookie|set-cookie)$|api[-_]?key|token|secret/i
 
 const redact = (headers: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
-  Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, CREDENTIAL.test(k) ? "<redacted>" : v]))
+  Record.map(headers, (value, name) => CREDENTIAL.test(name) ? "<redacted>" : value)
 
 /**
  * Replies taken from `script` in order; the last reply repeats. A function
@@ -59,16 +59,17 @@ export const layer = (
 ): Layer.Layer<HttpClient.HttpClient | Requests> =>
   Layer.effectContext(
     Effect.gen(function*() {
-      const log = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const log = yield* Ref.make(Chunk.empty<Recorded>())
       const client = HttpClient.make((request, url) =>
         Effect.gen(function*() {
           const recorded: Recorded = { method: request.method, url: url.toString(), headers: redact(request.headers), body: bodyText(request) }
-          const n = (yield* Ref.getAndUpdate(log, (xs) => [...xs, recorded])).length
-          const step = script[Math.min(n, script.length - 1)]
-          if (step === undefined) return yield* Effect.die(new Error("ScriptedHttp: empty script"))
+          const n = Chunk.size(yield* Ref.getAndUpdate(log, Chunk.append(recorded)))
+          const step = yield* Effect.fromOption(Option.orElse(Arr.get(script, n), () => Arr.last(script))).pipe(
+            Effect.catch(() => Effect.die(new Error("ScriptedHttp: empty script")))
+          )
           const reply = typeof step === "function" ? step(n, recorded) : step
-          if ("hang" in reply) return yield* Effect.never
-          if ("transport" in reply) {
+          if (Predicate.hasProperty(reply, "hang")) return yield* Effect.never
+          if (Predicate.hasProperty(reply, "transport")) {
             return yield* Effect.fail(
               new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request, description: reply.transport }) })
             )
@@ -80,6 +81,6 @@ export const layer = (
           )
         })
       )
-      return Context.make(HttpClient.HttpClient, client).pipe(Context.add(Requests, Requests.of({ all: Ref.get(log) })))
+      return Context.make(HttpClient.HttpClient, client).pipe(Context.add(Requests, Requests.of({ all: Effect.map(Ref.get(log), Chunk.toReadonlyArray) })))
     })
   )

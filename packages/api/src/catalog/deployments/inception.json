@@ -1,0 +1,26 @@
+{
+  "id": "inception",
+  "description": "Inception Mercury Decide (`POST https://api.inceptionlabs.ai/v1/decisions`). Independent System One scoring with structured state/descriptions, boolean criteria, and up to 16 inline images inside `state` (20 MiB request cap).",
+  "version": "2026-12-19",
+  "provider": "inception",
+  "codec": "inception-system-one",
+  "baseUrl": "https://api.inceptionlabs.ai",
+  "path": "/v1/decisions",
+  "defaultModel": "mercury-decide",
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 255, "evidence": "exact" } },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 10, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": true,
+  "structuredState": true,
+  "booleanCriteria": true,
+  "limits": { "bodyBytes": { "value": 20971520, "evidence": "exact" } },
+  "retryableStatuses": [429, 500, 502, 503, 504],
+  "verification": "live-tested",
+  "sources": ["https://docs.inceptionlabs.ai/capabilities/decisions", "https://docs.inceptionlabs.ai/api-reference/decisions/create-a-decision"],
+  "env": { "prefix": "INCEPTION", "apiKey": ["INCEPTION_API_KEY"] },
+  "features": { "images": { "support": "supported", "adapterSupport": "supported", "constraints": { "maxImages": 16, "maxImageBytes": 10485760 } } }
+}

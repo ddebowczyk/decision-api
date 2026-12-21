@@ -1,11 +1,11 @@
-import { Match } from "effect"
+import { Match, Record } from "effect"
 import type * as Answer from "../domain/Answer.ts"
-import * as Decision from "../domain/Decision.ts"
+import type * as Decision from "../domain/Decision.ts"
 import type * as Question from "../domain/Question.ts"
 import * as Validate from "../domain/Validate.ts"
 import type * as Planner from "../planning/Planner.ts"
 import type * as Deployment from "../providers/deployment.ts"
-import type * as Codec from "../wire/Codec.ts"
+import * as Codec from "../wire/Codec.ts"
 
 interface CallResult {
   readonly call: Planner.Call
@@ -13,9 +13,10 @@ interface CallResult {
   readonly attempt: number
 }
 
-const settle = (question: Question.Any, answer: Codec.DecodedAnswer | undefined, origin: Answer.Origin, tolerance: number): Answer.Any =>
+/** A decoded answer, validated, as the caller sees it. */
+export const settle = (question: Question.Any, answer: Codec.DecodedAnswer | undefined, origin: Answer.Origin, tolerance: number): Answer.Any =>
   answer === undefined
-    ? { status: "error", problem: "no answer in the response", origin, native: { confidence: undefined, fields: {} } }
+    ? { status: "error", problem: "no answer in the response", origin, native: Codec.noNative }
     : Match.valueTags(answer, {
       Refused: (a): Answer.Any => ({ status: "refused", reason: a.reason, origin, native: a.native }),
       Abstained: (a): Answer.Any => ({ status: "abstained", reason: a.reason, origin, native: a.native }),
@@ -29,17 +30,24 @@ const settle = (question: Question.Any, answer: Codec.DecodedAnswer | undefined,
       }
     })
 
+/** Names of the lowerings that touched a question; one without question ids applies to the state, so to all. */
+const loweringNames = (lowerings: ReadonlyArray<Planner.AppliedLowering>) => {
+  const applied = lowerings.map(({ name, questionIds }) => ({ name, ids: new Set(questionIds) }))
+  return (id: string): ReadonlyArray<string> => applied.filter(({ ids }) => ids.size === 0 || ids.has(id)).map(({ name }) => name)
+}
+
+/** Every answer of every call under the caller's question ids. Linear in the number of questions. */
 export const assembleAnswers = <D extends Decision.Any>(
   definition: D,
   plan: Planner.DecisionPlan,
   deployment: Deployment.Snapshot,
   results: ReadonlyArray<CallResult>
 ): Decision.Answers<D> => {
-  const answers: Record<string, Answer.Any> = {}
-  for (const { call, decoded, attempt } of results) {
-    const reported = decoded.reportedModel
-    const resolvedModel = reported === plan.model && Object.hasOwn(deployment.aliases, plan.model) ? null : reported
-    for (const [index, id] of call.questionIds.entries()) {
+  const questions = new Map(definition.questions)
+  const loweringsOf = loweringNames(plan.lowerings)
+  const isAlias = Record.has(deployment.aliases, plan.model)
+  const entries = results.flatMap(({ attempt, call, decoded }) =>
+    call.questionIds.map((id, index) => {
       const origin: Answer.Origin = {
         questionId: id,
         callId: call.callId,
@@ -47,13 +55,13 @@ export const assembleAnswers = <D extends Decision.Any>(
         provider: deployment.provider,
         deployment: plan.deployment,
         requestedModel: plan.model,
-        resolvedModel,
+        resolvedModel: isAlias && decoded.reportedModel === plan.model ? null : decoded.reportedModel,
         ...(plan.request === undefined ? {} : { request: plan.request }),
-        lowerings: plan.lowerings.filter((lowering) => lowering.questionIds.length === 0 || lowering.questionIds.includes(id)).map((lowering) => lowering.name)
+        lowerings: loweringsOf(id)
       }
-      const decodedAnswer = decoded.answers.get(call.spec.questions[index]!.id)
-      answers[id] = settle(Decision.question(definition, id), decodedAnswer, origin, deployment.tolerance)
-    }
-  }
-  return answers as unknown as Decision.Answers<D>
+      return [id, settle(questions.get(id)!, decoded.answers.get(call.spec.questions[index]!.id), origin, deployment.tolerance)] as const
+    })
+  )
+  // `fromEntries` keeps an id such as "__proto__" as an ordinary key.
+  return Object.fromEntries(entries) as Decision.Answers<D>
 }

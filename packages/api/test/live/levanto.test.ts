@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Redacted } from "effect"
-import { Capabilities, Engine } from "../../src/index.ts"
+import { Capabilities, Deployment, Engine } from "../../src/index.ts"
 import { Provider } from "../../src/providers/index.ts"
 import { Triage, triageInput } from "../fixtures/triage.ts"
 import { expectAnswered, has, live, report } from "./support.ts"
@@ -12,7 +12,7 @@ describe.runIf(has("LEVANTO_API_KEY") || has("SAGE_API_KEY"))("Levanto live", ()
       expectAnswered(r)
       assert.strictEqual(r.attempts.length, 3)
     }).pipe(Effect.provide(live(Provider.levanto({
-      capabilities: Capabilities.override(Capabilities.builtIn, "levanto", "levanto-sage-2", {
+      capabilities: Capabilities.override(Capabilities.builtIn, "levanto", Deployment.levanto.defaultModel, {
         capabilities: { limits: { questionsPerCall: { value: 1, evidence: "conservative-bound" } } }
       })
     })))))

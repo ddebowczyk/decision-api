@@ -22,7 +22,7 @@ describe("Levanto Sage SystemOne", () => {
     const plan = Result.getOrThrow(Planner.plan(prepared, Provider.levanto().deployment))
     assert.strictEqual(plan.calls.length, 1)
     const body = JSON.parse(plan.calls[0]!.body)
-    assert.strictEqual(body.model, "levanto-sage-2")
+    assert.strictEqual(body.model, Deployment.levanto.defaultModel)
     assert.deepStrictEqual(body.state, input)
     assert.deepStrictEqual(body.questions.billing.criteria, { true: "Billing", false: "Other" })
     assert.deepStrictEqual(body.questions.urgency.criteria, ["Can wait", "This week", "Today"])
@@ -58,7 +58,7 @@ describe("Levanto Sage SystemOne", () => {
         assert.strictEqual(r.answers.billing.status, "answered")
         assert.strictEqual(r.answers.tone.status === "answered" && r.answers.tone.value, "calm")
         assert.strictEqual(r.answers.urgency.status === "answered" && r.answers.urgency.value, 1.61)
-        assert.strictEqual(r.answers.billing.origin.resolvedModel, "levanto-sage-2")
+        assert.strictEqual(r.answers.billing.origin.resolvedModel, "levanto-sage-2") // what the documented response reports
         assert.strictEqual(r.usage.inputTokens, 240)
         assert.strictEqual(r.usage.outputTokens, 0)
         const requests = yield* ScriptedHttp.Requests.use((r) => r.all)

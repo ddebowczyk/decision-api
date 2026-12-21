@@ -1,0 +1,25 @@
+{
+  "transport": {
+    "requestIdHeaders": [
+      "x-request-id",
+      "x-typesafe-request-id",
+      "request-id",
+      "x-respan-log-id",
+      "cf-ray",
+      "x-goog-request-id"
+    ],
+    "rateLimitHeaderPrefix": "x-ratelimit-",
+    "maxRawErrorChars": 500
+  },
+  "latencyBuckets": {
+    "start": 25,
+    "factor": 2,
+    "count": 12
+  },
+  "sizing": {
+    "bytesPerToken": 3
+  },
+  "validation": {
+    "exactMass": 1e-06
+  }
+}

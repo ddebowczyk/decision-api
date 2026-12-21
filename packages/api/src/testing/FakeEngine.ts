@@ -5,11 +5,12 @@
  *
  * @since 0.1.0
  */
-import type { Layer } from "effect"
+import { type Layer, Option, Record } from "effect"
 import type * as AiError from "effect/ai/AiError"
 import type * as Budget from "../runtime/Budget.ts"
-import * as Deployment from "../providers/deployments.ts"
+import type * as Deployment from "../providers/deployments.ts"
 import * as Engine from "../runtime/Engine.ts"
+import { offlineSnapshot } from "../runtime/LocalEngine.ts"
 import type { Json } from "../wire/Json.ts"
 import type * as Question from "../domain/Question.ts"
 
@@ -60,17 +61,7 @@ export interface Options {
 }
 
 /** The fake's deployment: independent questions, everything structured, no limits. @since 0.1.0 */
-export const deployment: Deployment.Snapshot = Deployment.with(Deployment.typesafe, {
-  id: "fake",
-  version: "test",
-  provider: "fake",
-  baseUrl: "fake://",
-  defaultModel: "fake",
-  aliases: {},
-  retryableStatuses: [],
-  verification: "unknown",
-  sources: ["@decisions/api/testing"]
-})
+export const deployment: Deployment.Snapshot = offlineSnapshot("fake", "test", "fake", "@decisions/api/testing")
 
 /**
  * @example
@@ -79,13 +70,11 @@ export const deployment: Deployment.Snapshot = Deployment.with(Deployment.typesa
  * @since 0.1.0
  */
 export const layer = (table: Table, options: Options = {}): Layer.Layer<Engine.Engine> => {
-  const lookup = typeof table === "function" ? table : (id: string) => table[id]
+  const lookup = typeof table === "function" ? table : (id: string) => Option.getOrUndefined(Record.get(table, id))
   return Engine.local({
-    deployment: deployment,
-    provider: options.provider ?? "fake",
-    ...(options.model !== undefined ? { model: options.model } : {}),
-    ...(options.usage !== undefined ? { usage: options.usage } : {}),
-    ...(options.fail !== undefined ? { fail: options.fail } : {}),
+    ...options,
+    deployment,
+    provider: options.provider ?? deployment.provider,
     answer: ({ input, question, questionId }) => lookup(questionId, input, question)
   })
 }

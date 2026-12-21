@@ -1,0 +1,52 @@
+{
+  "id": "levanto",
+  "description": "Levanto Sage via the Jev-compatible SystemOne endpoint. Each question becomes a separate /decide/batch question reading the shared content. Descriptions are text; state accepts text, objects and arrays. The native /decide null threshold does not apply: SystemOne always returns an answer.",
+  "version": "2026-12-21",
+  "provider": "levanto",
+  "codec": "levanto-system-one",
+  "baseUrl": "https://sage.levanto.ai",
+  "path": "/v1/systemone",
+  "defaultModel": "levanto-sage-2.1",
+  "aliases": { "sage-latest": "levanto-sage-2.1" },
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 256, "evidence": "exact" } },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 26, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": false,
+  "structuredState": true,
+  "booleanCriteria": true,
+  "retryableStatuses": [503],
+  "verification": "live-tested",
+  "sources": [
+    "https://docs.levanto.ai/systemone.md",
+    "https://docs.levanto.ai/openapi-schema.md",
+    "https://docs.levanto.ai/decision-model/batch.md",
+    "https://docs.levanto.ai/decision-model/limits.md"
+  ],
+  "env": { "prefix": "LEVANTO", "apiKey": ["LEVANTO_API_KEY", "SAGE_API_KEY"] },
+  "features": {
+    "native-abstention": { "support": "supported", "adapterSupport": "supported" },
+    "numeric-scale-levels": { "support": "supported", "adapterSupport": "unsupported" },
+    "sort": { "support": "supported", "adapterSupport": "unsupported" },
+    "tags": { "support": "supported", "adapterSupport": "unsupported" },
+    "reasoning": { "support": "supported", "adapterSupport": "supported" },
+    "latency-mode": { "support": "supported", "adapterSupport": "unsupported" },
+    "grounding": { "support": "supported", "adapterSupport": "unsupported" },
+    "images": { "support": "supported", "adapterSupport": "unsupported" },
+    "decision-batch": { "support": "supported", "adapterSupport": "unsupported" },
+    "extraction": { "support": "supported", "adapterSupport": "unsupported" },
+    "extraction-batch": { "support": "supported", "adapterSupport": "unsupported" },
+    "streaming": { "support": "supported", "adapterSupport": "unsupported" },
+    "usage-estimate": { "support": "supported", "adapterSupport": "unsupported" },
+    "model-catalog": { "support": "supported", "adapterSupport": "unsupported" },
+    "readiness": { "support": "supported", "adapterSupport": "unsupported" }
+  },
+  "featureSources": ["https://docs.levanto.ai/llms.txt", "https://sage.levanto.ai/openapi.json"],
+  "notes": [
+    "Observed 2026-12-21: levanto-sage-2 is refused with 422 on /v1/systemone; levanto-sage-2.1 and sage-latest answer as levanto-sage-2.1. GET /v1/models and docs.levanto.ai/systemone.md still name levanto-sage-2.",
+    "Limits carried over from Sage 2; the provider publishes no list of changes in 2.1.",
+    "Context is plan-dependent and documented only as approximate (32K/128K)."]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "levanto-native",
+  "description": "Sage's native batch operation can abstain on yes/no and choice questions.",
+  "extends": "levanto",
+  "codec": "levanto-native-batch",
+  "path": "/decide/batch",
+  "aliases": {},
+  "structuredState": false,
+  "booleanCriteria": false,
+  "verification": "documented",
+  "sources": ["https://sage.levanto.ai/openapi.json", "https://docs.levanto.ai/decision-model/batch.md"]
+}

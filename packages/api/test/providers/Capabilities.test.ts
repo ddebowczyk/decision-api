@@ -15,7 +15,7 @@ describe("provider + model capabilities", () => {
     const metadata: unknown = JSON.parse(JSON.stringify(Capabilities.builtIn))
     assert.isTrue(Result.isSuccess(Capabilities.decode(metadata)))
     assert.isTrue(Result.isFailure(Capabilities.decode([{ provider: "levanto", model: "sage" }])))
-    assert.throws(() => Capabilities.override(Capabilities.builtIn, "levanto", "levanto-sage-2", {
+    assert.throws(() => Capabilities.override(Capabilities.builtIn, "levanto", Deployment.levanto.defaultModel, {
       capabilities: { limits: { questionsPerCall: { value: 0, evidence: "exact" } } }
     }))
     const bad = { ...Capabilities.declare(Deployment.levanto), capabilities: {
@@ -37,25 +37,25 @@ describe("provider + model capabilities", () => {
   })
 
   it("discovers static declarations as JSON, including aliases and provider-specific models", () => {
-    const sage = Capabilities.get(Capabilities.builtIn, "levanto", "levanto-sage-2")!
+    const sage = Capabilities.get(Capabilities.builtIn, "levanto", Deployment.levanto.defaultModel)!
     assert.strictEqual(sage.provider, "levanto")
-    assert.strictEqual(sage.model, "levanto-sage-2")
+    assert.strictEqual(sage.model, Deployment.levanto.defaultModel)
     assert.deepStrictEqual(JSON.parse(JSON.stringify(sage)), sage)
     assert.isDefined(Capabilities.get(Capabilities.builtIn, "levanto", "sage-latest"))
     assert.strictEqual(Capabilities.get(Capabilities.builtIn, "cloudflare", "clef-flash")!.capabilities.limits.requestTokens !== "unknown", true)
-    assert.isUndefined(Capabilities.get(Capabilities.builtIn, "typesafe", "levanto-sage-2"))
+    assert.isUndefined(Capabilities.get(Capabilities.builtIn, "typesafe", Deployment.levanto.defaultModel))
     assert.isUndefined(Capabilities.get(Capabilities.builtIn, "levanto", "future-model"))
     const flash = Provider.make(Deployment.clef, { model: "clef-flash", urlParams: { account_id: "test" } })
     assert.deepStrictEqual(flash.deployment.limits.requestTokens, Deployment.clefFlash.limits.requestTokens)
   })
 
   it("overrides one exact pair without changing siblings, aliases or static defaults", () => {
-    const before = Capabilities.get(Capabilities.builtIn, "levanto", "levanto-sage-2")!
-    const custom = Capabilities.override(Capabilities.builtIn, "levanto", "levanto-sage-2", {
+    const before = Capabilities.get(Capabilities.builtIn, "levanto", Deployment.levanto.defaultModel)!
+    const custom = Capabilities.override(Capabilities.builtIn, "levanto", Deployment.levanto.defaultModel, {
       capabilities: { limits: { questionsPerCall: one } },
       features: { "acme.audit": { support: "supported", adapterSupport: "unknown", constraints: { region: "eu" } } }
     })
-    const after = Capabilities.get(custom, "levanto", "levanto-sage-2")!
+    const after = Capabilities.get(custom, "levanto", Deployment.levanto.defaultModel)!
     assert.strictEqual(after.verification, "unknown")
     assert.deepStrictEqual(after.capabilities.limits.questionsPerCall, one)
     assert.strictEqual(after.capabilities.limits.bodyBytes, before.capabilities.limits.bodyBytes)
@@ -88,7 +88,7 @@ describe("provider + model capabilities", () => {
   })
 
   it("distinguishes provider support from implemented adapter support", () => {
-    const sage = Capabilities.get(Capabilities.builtIn, "levanto", "levanto-sage-2")!
+    const sage = Capabilities.get(Capabilities.builtIn, "levanto", Deployment.levanto.defaultModel)!
     assert.strictEqual(sage.features["reasoning"]!.support, "supported")
     assert.strictEqual(sage.features["reasoning"]!.adapterSupport, "supported")
     assert.strictEqual(sage.features["streaming"]!.support, "supported")
@@ -102,7 +102,7 @@ describe("provider + model capabilities", () => {
   })
 
   it("fingerprints capability content even when the version is unchanged", () => {
-    const catalog = Capabilities.override(Capabilities.builtIn, "typesafe", "jev-latest", {
+    const catalog = Capabilities.override(Capabilities.builtIn, "typesafe", Deployment.typesafe.defaultModel, {
       capabilities: { tolerance: 0.002 }
     })
     const original = Result.getOrThrow(Planner.plan(prepared, Deployment.typesafe))
@@ -114,7 +114,7 @@ describe("provider + model capabilities", () => {
 
   it.effect("the engine uses runtime limits and exposes its resolved declaration", () =>
     Effect.gen(function*() {
-      const catalog = Capabilities.override(Capabilities.builtIn, "typesafe", "jev-latest", {
+      const catalog = Capabilities.override(Capabilities.builtIn, "typesafe", Deployment.typesafe.defaultModel, {
         capabilities: { limits: { questionsPerCall: one } }
       })
       const p = Provider.typesafe({ apiKey: key, capabilities: catalog })
@@ -135,7 +135,7 @@ describe("provider + model capabilities", () => {
         const requests = yield* ScriptedHttp.Requests.use((r) => r.all)
         assert.strictEqual(requests.length, 0)
       }).pipe(Effect.provide(
-        Engine.layerFor(Provider.typesafe({ apiKey: key, capabilities: Capabilities.override(Capabilities.builtIn, "typesafe", "jev-latest", {
+        Engine.layerFor(Provider.typesafe({ apiKey: key, capabilities: Capabilities.override(Capabilities.builtIn, "typesafe", Deployment.typesafe.defaultModel, {
           capabilities: patch
         }) })).pipe(Layer.provideMerge(ScriptedHttp.layer([{ status: 200, body: typesafeTriage }])))
       )))

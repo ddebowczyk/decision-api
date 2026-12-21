@@ -1,0 +1,30 @@
+{
+  "id": "perplexity",
+  "description": "Perplexity Decider V1.2. Questions in one request see each other.",
+  "version": "2026-10-18",
+  "provider": "perplexity",
+  "codec": "system-one",
+  "baseUrl": "https://api.perplexity.ai",
+  "path": "/v1/decisions",
+  "defaultModel": "pplx-decider-latest",
+  "aliases": { "pplx-decider-latest": null, "pplx-decider-flash-latest": null },
+  "grouping": "joint",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 255, "evidence": "exact" } },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 10, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": true,
+  "structuredState": true,
+  "booleanCriteria": true,
+  "limits": {
+    "questionsPerCall": { "value": 128, "evidence": "exact" },
+    "bodyBytes": { "value": 33554432, "evidence": "exact" },
+    "requestTokens": { "value": 256000, "evidence": "exact", "note": "oversized requests may be regrouped, repeating state cost" }
+  },
+  "retryableStatuses": [429, 500, 502, 503, 504],
+  "verification": "live-tested",
+  "sources": ["https://docs.perplexity.ai/docs/decisions/quickstart.md", "https://docs.perplexity.ai/api-reference/decisions-post.md"],
+  "env": { "prefix": "PERPLEXITY", "apiKey": ["PERPLEXITY_API_KEY"] }
+}

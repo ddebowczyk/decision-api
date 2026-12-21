@@ -1,0 +1,26 @@
+{
+  "id": "subq",
+  "description": "Subquadratic SubQ Snap (`POST https://api.subq.ai/v1/systemone`). Long-context (384K tokens) System One decision model supporting up to 256 questions, 2,500 choice options, and 10 score levels per request.",
+  "version": "2026-12-19",
+  "provider": "subq",
+  "codec": "system-one",
+  "baseUrl": "https://api.subq.ai",
+  "path": "/v1/systemone",
+  "defaultModel": "subq-snap-1.3",
+  "aliases": { "subq-snap-latest": null },
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2500, "evidence": "exact" } },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 10, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": true,
+  "structuredState": true,
+  "booleanCriteria": true,
+  "limits": { "questionsPerCall": { "value": 256, "evidence": "exact" }, "requestTokens": { "value": 393216, "evidence": "exact" } },
+  "retryableStatuses": [429, 500, 502, 503, 504],
+  "verification": "live-tested",
+  "sources": ["https://subq.ai"],
+  "env": { "prefix": "SUBQ", "apiKey": ["SUBQ_API_KEY"] }
+}

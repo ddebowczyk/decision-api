@@ -21,18 +21,26 @@ export const systemOne = <D extends Decision.Any>(
   values: Partial<{ readonly [E in D["questions"][number] as E[0]]: E[1] extends Question.BooleanQuestion ? number : string }>,
   model = "fake-1"
 ): JsonObject => {
-  const answers: Record<string, JsonObject> = {}
-  for (const [id, q] of definition.questions) {
-    const v = (values as Record<string, number | string | undefined>)[id]
-    if (v === undefined) continue
-    const outcomes = Question.outcomes(q)
-    if (q.kind === "boolean") answers[id] = { type: "noul", noul: v as number }
-    else if (q.kind === "choice") {
-      answers[id] = { type: "choice", choice: v as string, probabilities: Object.fromEntries(outcomes.map((o) => [o, o === v ? 1 : 0])) }
-    } else {
-      const i = outcomes.indexOf(v as string)
-      answers[id] = { type: "score", score: i, probabilities: Object.fromEntries(outcomes.map((_, j) => [String(j), j === i ? 1 : 0])) }
-    }
-  }
-  return { model, answers, usage: { input_tokens: 0, output_tokens: 0 } }
+  const given = values as Readonly<Record<string, number | string | undefined>>
+  const answers = definition.questions.flatMap(([id, q]) => given[id] === undefined ? [] : [[id, replyTo(q, given[id])] as const])
+  return { model, answers: Object.fromEntries(answers), usage: { input_tokens: 0, output_tokens: 0 } }
+}
+
+/** All the mass on one outcome, keyed as the provider does. */
+const certain = (outcomes: ReadonlyArray<string>, chosen: number | string, keyOf: (outcome: string, index: number) => string): JsonObject =>
+  Object.fromEntries(outcomes.map((o, i) => [keyOf(o, i), o === chosen ? 1 : 0]))
+
+const replyTo = (q: Question.Any, value: number | string): JsonObject => {
+  const outcomes = Question.outcomes(q)
+  const score = (): JsonObject => ({
+    type: "score",
+    score: outcomes.indexOf(String(value)),
+    probabilities: certain(outcomes, value, (_, i) => String(i))
+  })
+  return Question.match<JsonObject>(q, {
+    boolean: () => ({ type: "noul", noul: value }),
+    choice: () => ({ type: "choice", choice: value, probabilities: certain(outcomes, value, (o) => o) }),
+    score,
+    other: score
+  })
 }

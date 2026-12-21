@@ -1,9 +1,9 @@
 /** Static discovery and an application-owned runtime override; no keys or HTTP. */
 import { Effect, Result, Schema } from "effect"
-import { Capabilities, Decision, Planner, Q } from "@decisions/api"
+import { Capabilities, Decision, Deployment, Planner, Q } from "@decisions/api"
 import { Provider } from "@decisions/api/providers"
 
-const catalog = Capabilities.override(Capabilities.builtIn, "levanto", "levanto-sage-2", {
+const catalog = Capabilities.override(Capabilities.builtIn, "levanto", Deployment.levanto.defaultModel, {
   version: "my-configuration-1",
   verification: "unknown",
   capabilities: { limits: { questionsPerCall: { value: 1, evidence: "conservative-bound" } } },

@@ -58,7 +58,7 @@ describe("GeminiDecisions.encode", () => {
   })
 
   it("encodes text and inline image blocks", () => {
-    const preparedRed = Image.prepare(redImage)
+    const preparedRed = Result.getOrThrow(Image.prepare(redImage))
     const spec: Codec.CallSpec = {
       model: "gemini-decision-2",
       state: "Inspect the photo.",
@@ -78,7 +78,7 @@ describe("GeminiDecisions.encode", () => {
   })
 
   it("omits empty text block when only images are present", () => {
-    const preparedRed = Image.prepare(redImage)
+    const preparedRed = Result.getOrThrow(Image.prepare(redImage))
     const spec: Codec.CallSpec = {
       model: "gemini-decision-2",
       state: "",

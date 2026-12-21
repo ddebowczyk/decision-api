@@ -4,7 +4,7 @@
  *
  * @since 0.1.0
  */
-import { Context, Effect, Ref } from "effect"
+import { Chunk, Context, Effect, Ref } from "effect"
 import type * as Codec from "../wire/Codec.ts"
 
 /** @since 0.1.0 */
@@ -37,30 +37,32 @@ export interface Service {
 export const Ledger = Context.Reference<Service>("@decisions/api/Ledger", { defaultValue: () => ({ record: () => Effect.void }) })
 
 /**
- * Run an effect with a fresh in-memory ledger and return its entries too.
- * Entries are also forwarded to the outer ledger.
- *
- * @since 0.1.0
- */
-export const capture = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<[A, ReadonlyArray<Entry>], E, R> =>
-  Effect.gen(function*() {
-    const outer = yield* Ledger
-    const log = yield* Ref.make<ReadonlyArray<Entry>>([])
-    const inner: Service = { record: (e) => Ref.update(log, (xs) => [...xs, e]).pipe(Effect.andThen(outer.record(e))) }
-    const a = yield* Effect.provideService(self, Ledger, inner)
-    return [a, yield* Ref.get(log)] as [A, ReadonlyArray<Entry>]
-  })
-
-/**
- * Like `capture`, but entries are returned on failure too.
+ * Run an effect with a fresh in-memory ledger and return its exit and
+ * entries, on failure too. Entries are also forwarded to the outer ledger.
+ * Every entry is kept until the effect ends: wrap one decision, not an endless
+ * stream. For a stream, provide `Ledger` with a `record` that writes elsewhere.
  *
  * @since 0.1.0
  */
 export const captureExit = <A, E, R>(self: Effect.Effect<A, E, R>) =>
   Effect.gen(function*() {
     const outer = yield* Ledger
-    const log = yield* Ref.make<ReadonlyArray<Entry>>([])
-    const inner: Service = { record: (e) => Ref.update(log, (xs) => [...xs, e]).pipe(Effect.andThen(outer.record(e))) }
-    const exit = yield* Effect.exit(Effect.provideService(self, Ledger, inner))
-    return { exit, entries: yield* Ref.get(log) }
+    const log = yield* Ref.make(Chunk.empty<Entry>())
+    const exit = yield* self.pipe(
+      Effect.provideService(Ledger, {
+        record: (entry) => Ref.update(log, Chunk.append(entry)).pipe(Effect.andThen(outer.record(entry)))
+      }),
+      Effect.exit
+    )
+    const entries: ReadonlyArray<Entry> = Chunk.toReadonlyArray(yield* Ref.get(log))
+    return { exit, entries }
   })
+
+/**
+ * Like `captureExit`, but fails as the effect does; the entries come with the
+ * success.
+ *
+ * @since 0.1.0
+ */
+export const capture = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<[A, ReadonlyArray<Entry>], E, R> =>
+  Effect.flatMap(captureExit(self), ({ entries, exit }) => Effect.map(exit, (a): [A, ReadonlyArray<Entry>] => [a, entries]))

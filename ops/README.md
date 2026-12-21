@@ -8,7 +8,7 @@ owns its justfile and implementation. The root justfile also provides shortcuts.
 | --- | --- | --- |
 | [Version](version/justfile) | `just ops version show`, `check`, `bump <major\|minor\|patch>`, `set <version>` | `just version`, `just version bump minor` |
 | [Quality](quality/justfile) | `just ops quality check`, `test [filter]`, `gate`, `live [filter]` | `just check`, `just test`, `just gate`, `just live` |
-| [Bench](bench/justfile) | `just ops bench run [filter]`, `json [filter]`, `soak [--json]` | `just bench [filter]` |
+| [Bench](bench/justfile) | `just ops bench run [filter]`, `json [filter]`, `soak [--json]`, `memory [--json]` | `just bench [filter]` |
 | [Package](package/justfile) | `just ops package build [directory]` | `just package [directory]` |
 | [Release](release/justfile) | `just ops release publish [notes-file]` | `just release [notes-file]` |
 

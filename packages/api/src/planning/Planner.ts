@@ -11,31 +11,24 @@
  * @since 0.1.0
  */
 import { Array as Arr, Result, Schema } from "effect"
-import type * as Codec from "../wire/Codec.ts"
+import * as Codec from "../wire/Codec.ts"
 import type * as Decision from "../domain/Decision.ts"
 import * as Deployment from "../providers/deployment.ts"
+import { withoutFrames } from "../domain/ErrorFrames.ts"
 import * as Identity from "../domain/Identity.ts"
 import type { Json, JsonObject } from "../wire/Json.ts"
-import type * as Question from "../domain/Question.ts"
-import * as Wire from "../wire/Wire.ts"
+import * as Question from "../domain/Question.ts"
 import * as Capabilities from "../providers/Capabilities.ts"
 import * as ContextLimits from "./ContextLimits.ts"
 import * as RequestFeatures from "./RequestFeatures.ts"
 import { batchCalls } from "./BatchCalls.ts"
 import { codecFor } from "./Codecs.ts"
+import { type AppliedLowering, type Draft, lower, type Lowering, questionsOf } from "./Lowerings.ts"
+import { PlanErrorReason, type Refusal, refuse } from "./Refusal.ts"
 
 export { codecFor } from "./Codecs.ts"
-
-/**
- * Named permissions to change how a decision is sent.
- *
- * - `stringify-state`: send object state as its JSON text.
- * - `stringify-description`: send structured instructions/descriptions as JSON text.
- * - `split-for-isolation`: one question per call on a joint deployment.
- *
- * @since 0.1.0
- */
-export type Lowering = "stringify-state" | "stringify-description" | "split-for-isolation"
+export type { AppliedLowering, Lowering } from "./Lowerings.ts"
+export { PlanErrorReason } from "./Refusal.ts"
 
 /** @since 0.1.0 */
 export interface Options {
@@ -60,20 +53,13 @@ export interface Options {
 export type WireIds = "caller" | "neutral"
 
 /** @since 0.1.0 */
-export interface AppliedLowering {
-  readonly name: Lowering
-  /** Affected questions; empty when the lowering applies to the state. */
-  readonly questionIds: ReadonlyArray<string>
-}
-
-/** @since 0.1.0 */
 export interface Call {
   readonly callId: string
   readonly index: number
   /** The caller's question ids; `spec.questions[i].id` is the wire id of `questionIds[i]`. */
   readonly questionIds: ReadonlyArray<string>
   readonly spec: Codec.CallSpec
-  /** The exact body that will be sent. */
+  /** The exact body that will be sent. Encoded each time it is read, so a plan does not repeat the state per call. */
   readonly body: string
   readonly headers?: Readonly<Record<string, string>>
   readonly context?: ContextLimits.Check
@@ -103,17 +89,6 @@ export interface DecisionPlan {
   readonly warnings: ReadonlyArray<string>
 }
 
-/** @since 0.1.0 */
-export type PlanErrorReason =
-  | "unsupported"
-  | "joint-unsupported"
-  | "isolation-required"
-  | "unknown-grouping"
-  | "lowering-required"
-  | "too-large"
-  | "stale-plan"
-  | "provider-constraint"
-
 /**
  * The decision cannot be sent to this deployment as asked. `hint` says what
  * would make it plannable.
@@ -123,124 +98,57 @@ export type PlanErrorReason =
 export class PlanError extends Schema.TaggedError<PlanError>()("PlanError", {
   definition: Schema.String,
   deployment: Schema.String,
-  reason: Schema.Literals([
-    "unsupported",
-    "joint-unsupported",
-    "isolation-required",
-    "unknown-grouping",
-    "lowering-required",
-    "too-large",
-    "stale-plan",
-    "provider-constraint"
-  ]),
+  reason: PlanErrorReason,
   message: Schema.String,
   hint: Schema.String
 }) {}
 
+const hasCriteria = (q: Question.Any): boolean =>
+  Question.match(q, { boolean: ({ criteria }) => criteria !== undefined, choice: () => false, score: () => false, other: () => false })
 
-const isStructured = (x: Question.Description | null | undefined): boolean => x !== null && x !== undefined && typeof x !== "string"
-const text = (x: Question.Description): string => (typeof x === "string" ? x : Wire.stringify(x))
+/** Built-in models that locate boxes, for the hint. */
+const boxModels = (): string =>
+  Arr.dedupe(Capabilities.builtIn.filter((d) => RequestFeatures.available(d, "box")).map((d) => d.model)).join(", ")
 
-const hasStructured = (q: Question.Any): boolean => {
-  if (isStructured(q.instructions)) return true
-  const r = q as {
-    readonly options?: ReadonlyArray<Question.Option<string>>
-    readonly levels?: ReadonlyArray<Question.Option<string>>
-    readonly criteria?: { readonly true?: Question.Description; readonly false?: Question.Description }
-  }
-  return [...(r.options ?? []), ...(r.levels ?? [])].some((o) => isStructured(o.description)) ||
-    isStructured(r.criteria?.true) || isStructured(r.criteria?.false)
-}
-
-const stringifyDescriptions = (q: Question.Any): Question.Any => {
-  const r = q as Question.Any & {
-    readonly options?: ReadonlyArray<Question.Option<string>>
-    readonly levels?: ReadonlyArray<Question.Option<string>>
-    readonly criteria?: { readonly true?: Question.Description; readonly false?: Question.Description }
-  }
-  const opt = (o: Question.Option<string>) => ({ label: o.label, description: o.description === null ? null : text(o.description) })
-  return {
-    ...r,
-    instructions: text(r.instructions),
-    ...(r.options !== undefined ? { options: r.options.map(opt) } : {}),
-    ...(r.levels !== undefined ? { levels: r.levels.map(opt) } : {}),
-    ...(r.criteria !== undefined
-      ? {
-        criteria: {
-          ...(r.criteria.true !== undefined ? { true: text(r.criteria.true) } : {}),
-          ...(r.criteria.false !== undefined ? { false: text(r.criteria.false) } : {})
-        }
-      }
-      : {})
-  } as Question.Any
-}
-
-type FailFn = (reason: PlanErrorReason, message: string, hint: string) => Result.Result<never, PlanError>
-
-interface PreparedQuestions {
-  readonly structuredIds: ReadonlyArray<string>
-  readonly allQuestions: ReadonlyArray<{ readonly id: string; readonly question: Question.Any }>
-  readonly loweredById: ReadonlyMap<string, { readonly id: string; readonly question: Question.Any }>
-}
-
-const prepareQuestions = (
-  prepared: Decision.Prepared,
+/** Fail unless the deployment can answer this question as asked. */
+const checkQuestion = (
+  [id, q]: Decision.Entry,
+  hasImages: boolean,
   deployment: Deployment.Snapshot,
-  capabilities: Capabilities.Declaration,
-  wireIds: WireIds,
-  fail: FailFn
-): Result.Result<PreparedQuestions, PlanError> => {
-  const entries = prepared.definition.questions
-  const structuredIds: Array<string> = []
-  const allQuestions = new Array<{ readonly id: string; readonly question: Question.Any }>(entries.length)
-  const loweredById = new Map<string, { readonly id: string; readonly question: Question.Any }>()
-  for (let i = 0; i < entries.length; i++) {
-    const [id, q] = entries[i]!
-    if (q.kind === "box" && (deployment.codec !== "typesafe-system-one" ||
-      !RequestFeatures.available(capabilities, "box") || !prepared.images?.length)) {
-      return fail("unsupported", `question "${id}" requires an image and a Box-capable Jev model`, "Use Jev 1.14 with an image")
-    }
-    const problems = Deployment.fits(deployment, q)
-    if (problems.length > 0) return fail("unsupported", `question "${id}": ${problems.join("; ")}`, "Use a deployment that supports this question, or change the definition")
-    if (q.kind === "boolean" && (q as Question.BooleanQuestion).criteria !== undefined && !deployment.booleanCriteria) {
-      return fail("unsupported", `question "${id}": ${deployment.id} does not accept boolean criteria`, `Fold the criteria into the instructions of "${id}"`)
-    }
-    let loweredQ = q
-    if (!deployment.structuredDescriptions && hasStructured(q)) {
-      structuredIds.push(id)
-      loweredQ = stringifyDescriptions(q)
-    }
-    const entry = { id: wireIds === "neutral" ? `q${i}` : id, question: loweredQ }
-    allQuestions[i] = entry
-    loweredById.set(id, entry)
+  capabilities: Capabilities.Declaration
+): Result.Result<void, Refusal> => {
+  if (q.kind === "box" && !(hasImages && codecFor(deployment).box && RequestFeatures.available(capabilities, "box"))) {
+    return refuse("unsupported", `question "${id}" requires an image and a model that can locate boxes`, `Send an image to one of: ${boxModels()}`)
   }
-  return Result.succeed({ structuredIds, allQuestions, loweredById })
+  const problems = Deployment.fits(deployment, q)
+  if (problems.length > 0) {
+    return refuse("unsupported", `question "${id}": ${problems.join("; ")}`, "Use a deployment that supports this question, or change the definition")
+  }
+  if (!deployment.booleanCriteria && hasCriteria(q)) {
+    return refuse("unsupported", `question "${id}": ${deployment.id} does not accept boolean criteria`, `Fold the criteria into the instructions of "${id}"`)
+  }
+  return Result.void
 }
 
-const resolveGroups = (
-  def: Decision.Any,
-  deployment: Deployment.Snapshot,
-  allow: ReadonlySet<Lowering>,
-  lowerings: Array<AppliedLowering>,
-  fail: FailFn
-): Result.Result<{ readonly groups: ReadonlyArray<ReadonlyArray<Decision.Entry>>; readonly splittable: boolean }, PlanError> => {
-  if (deployment.grouping === "unknown") {
-    return fail("unknown-grouping", "question grouping semantics are unknown", "Use a snapshot whose grouping is documented or tested")
+/** The definition as asked, before any lowering. The deployment must be able to group questions as the definition needs. */
+const draftOf = ({ definition: { mode, questions }, input }: Decision.Prepared, target: Deployment.Snapshot, wireIds: WireIds): Result.Result<Draft, Refusal> => {
+  if (target.grouping === "unknown") {
+    return refuse("unknown-grouping", "question grouping semantics are unknown", "Use a snapshot whose grouping is documented or tested")
   }
-  if (def.mode === "joint") {
-    if (deployment.grouping !== "joint") {
-      return fail("joint-unsupported", `${deployment.id} answers questions independently`, "Use a joint deployment such as Perplexity, or make the definition independent")
-    }
-    return Result.succeed({ groups: [def.questions], splittable: false })
+  if (mode === "joint" && target.grouping !== "joint") {
+    return refuse("joint-unsupported", `${target.id} answers questions independently`, "Use a deployment with joint grouping such as Perplexity, or make the definition independent")
   }
-  if (deployment.grouping === "joint") {
-    if (!allow.has("split-for-isolation")) {
-      return fail("isolation-required", `${deployment.id} lets questions in one call see each other`, `Pass allow: ["split-for-isolation"] to send one question per call`)
-    }
-    lowerings.push({ name: "split-for-isolation", questionIds: def.questions.map(([id]) => id) })
-    return Result.succeed({ groups: def.questions.map((e) => [e]), splittable: false })
+  const asked = questions.map(([id, question], i) => ({ id, wire: { id: wireIds === "neutral" ? `q${i}` : id, question } }))
+  return Result.succeed({ state: input, groups: [asked], splittable: mode === "independent" })
+}
+
+const checkSpec = (codec: Codec.Codec, spec: Codec.CallSpec, target: Deployment.Snapshot): Result.Result<void, Refusal> => {
+  const constraints = codec.preflight?.(spec) ?? []
+  if (constraints.length > 0) {
+    return refuse("provider-constraint", constraints.map((c) => c.problem).join("; "), Arr.dedupe(constraints.map((c) => c.hint)).join("; "))
   }
-  return Result.succeed({ groups: [def.questions], splittable: true })
+  const tooLong = ContextLimits.stateProblem(spec.state, target.limits.stateChars)
+  return tooLong === undefined ? Result.void : refuse("too-large", tooLong, "Shorten the state")
 }
 
 const buildWarnings = (
@@ -266,97 +174,75 @@ export const plan = (
   prepared: Decision.Prepared,
   deployment: Deployment.Snapshot,
   options: Options = {}
-): Result.Result<DecisionPlan, PlanError> => {
-  const def = prepared.definition
-  const key = Deployment.key(deployment)
-  const allow = new Set(options.allow ?? [])
-  const model = options.model ?? deployment.defaultModel
-  const fail: FailFn = (reason, message, hint) =>
-    Result.fail(new PlanError({ definition: def.name, deployment: key, reason, message: `${def.name} on ${key}: ${message}`, hint }))
-  const lowerings: Array<AppliedLowering> = []
-  const capabilities = Capabilities.resolve(deployment, model, options.capabilities)
-  if (capabilities === undefined) return fail("unsupported", `no capabilities declared for ${deployment.provider} + ${model}`, "Pass an exact provider + model Declaration in capabilities")
-  const checked = Capabilities.check(capabilities)
-  if (Result.isFailure(checked)) return fail("provider-constraint", `invalid capabilities: ${checked.failure.message}`, "Validate metadata with Capabilities.decode and use positive integer limits")
-  deployment = Capabilities.apply(deployment, capabilities)
+): Result.Result<DecisionPlan, PlanError> =>
+  Result.gen(function*() {
+    const def = prepared.definition
+    const key = Deployment.key(deployment)
+    const model = options.model ?? deployment.defaultModel
+    const wireIds: WireIds = options.wireIds ?? "caller"
 
-  // 1. Single-pass primitive bounds, structured-description detection, and question lowering.
-  const wireIds: WireIds = options.wireIds ?? "caller"
-  const preparedQuestions = prepareQuestions(prepared, deployment, capabilities, wireIds, fail)
-  if (Result.isFailure(preparedQuestions)) return Result.fail(preparedQuestions.failure)
-  const { structuredIds, allQuestions, loweredById } = preparedQuestions.success
-
-  // 2. Semantic groups.
-  const resolvedGroups = resolveGroups(def, deployment, allow, lowerings, fail)
-  if (Result.isFailure(resolvedGroups)) return Result.fail(resolvedGroups.failure)
-  const { groups, splittable } = resolvedGroups.success
-
-  // 3. Lowerings.
-  let state: Json = prepared.input
-  if (typeof state !== "string" && !deployment.structuredState) {
-    if (!allow.has("stringify-state")) {
-      return fail("lowering-required", `${deployment.id} accepts only text state`, `Pass allow: ["stringify-state"] to send the input as JSON text`)
+    // 1. What this provider + model can do.
+    const capabilities = Capabilities.resolve(deployment, model, options.capabilities)
+    if (capabilities === undefined) {
+      return yield* refuse("unsupported", `no capabilities declared for ${deployment.provider} + ${model}`, "Pass an exact provider + model Declaration in capabilities")
     }
-    state = Wire.stringify(state)
-    lowerings.push({ name: "stringify-state", questionIds: [] })
-  }
-  if (structuredIds.length > 0) {
-    if (!allow.has("stringify-description")) {
-      return fail("lowering-required", `${deployment.id} accepts only text descriptions (questions ${structuredIds.join(", ")})`, `Pass allow: ["stringify-description"] to send them as JSON text`)
+    yield* Capabilities.check(capabilities).pipe(Result.orElse((e) =>
+      refuse("provider-constraint", `invalid capabilities: ${e.message}`, "Validate metadata with Capabilities.decode and use positive integer limits")))
+    const target = Capabilities.apply(deployment, capabilities)
+
+    // 2. What to send, changed only as the caller allows.
+    const hasImages = (prepared.images ?? []).length > 0
+    yield* Result.all(def.questions.map((entry) => checkQuestion(entry, hasImages, target, capabilities)))
+    const asked = yield* draftOf(prepared, target, wireIds)
+    const { applied: lowerings, draft } = yield* lower(asked, target, new Set(options.allow))
+
+    // 3. Encode, check and split into calls.
+    const codec = codecFor(target)
+    const { headers, spec: features, summary: request } = yield* RequestFeatures.select(prepared, target, capabilities, codec)
+    const base = { model, state: draft.state, ...features }
+    yield* checkSpec(codec, { ...base, questions: questionsOf(draft).map(({ wire }) => wire) }, target)
+    const calls = yield* batchCalls({ deployment: target, codec, base, headers, groups: draft.groups, splittable: draft.splittable })
+
+    // 4. Identity, call ids, warnings.
+    const requested = Object.keys(request).length > 0 ? { request } : {}
+    const fingerprint = Identity.execution({
+      definition: prepared.definitionId,
+      input: prepared.inputId,
+      provider: target.provider,
+      deployment: key,
+      model,
+      capabilities: Capabilities.fingerprint(capabilities),
+      ...requested,
+      lowerings: [...lowerings.map((l) => l.name), ...(wireIds === "neutral" ? ["neutral-ids"] : [])]
+    })
+    return {
+      _tag: "DecisionPlan" as const,
+      capabilities,
+      definition: def.name,
+      definitionId: prepared.definitionId,
+      inputId: prepared.inputId,
+      deployment: key,
+      provider: target.provider,
+      model,
+      codec: `${codec.id}@${codec.version}`,
+      ...requested,
+      lowerings,
+      wireIds,
+      calls: calls.map((c, index) => ({
+        ...c,
+        index,
+        callId: `call-${Identity.sha256(`${fingerprint}:${index}`).slice(0, 12)}-${index}`,
+        get body() {
+          return Codec.bodyOf(codec, c.spec)
+        }
+      })),
+      fingerprint,
+      warnings: buildWarnings(calls, target, key)
     }
-    lowerings.push({ name: "stringify-description", questionIds: structuredIds })
-  }
-
-  // 4. Partition and encode; check each final call.
-  const codec = codecFor(deployment)
-  const selected = RequestFeatures.select(prepared, deployment, capabilities, codec)
-  if (Result.isFailure(selected)) return fail(selected.failure.reason, selected.failure.problem, selected.failure.hint)
-  const { spec: features, headers, summary: request } = selected.success
-  const base = { model, state, ...features }
-  const questions = (entries: ReadonlyArray<Decision.Entry>) =>
-    entries === def.questions
-      ? allQuestions
-      : entries.map(([id]) => loweredById.get(id)!)
-  const constraints = codec.preflight?.({ ...base, questions: allQuestions }) ?? []
-  if (constraints.length > 0) {
-    return fail("provider-constraint", constraints.map((c) => c.problem).join("; "), Arr.dedupe(constraints.map((c) => c.hint)).join("; "))
-  }
-  const stateProblem = ContextLimits.stateProblem(state, deployment.limits.stateChars)
-  if (stateProblem !== undefined) return fail("too-large", stateProblem, "Shorten the state")
-  const batch = batchCalls({ deployment, codec, base, headers, questions, groups, splittable })
-  if (Result.isFailure(batch)) return fail("too-large", batch.failure.message, batch.failure.hint)
-  const out = batch.success
-
-  // 5. Identity, call ids, warnings.
-  const hasRequest = Object.keys(request).length > 0
-  const fingerprint = Identity.execution({
-    definition: prepared.definitionId,
-    input: prepared.inputId,
-    provider: deployment.provider,
-    deployment: key,
-    model,
-    capabilities: Capabilities.fingerprint(capabilities),
-    ...(hasRequest ? { request } : {}),
-    lowerings: [...lowerings.map((l) => l.name), ...(wireIds === "neutral" ? ["neutral-ids"] : [])]
-  })
-  return Result.succeed({
-    _tag: "DecisionPlan",
-    capabilities,
-    definition: def.name,
-    definitionId: prepared.definitionId,
-    inputId: prepared.inputId,
-    deployment: key,
-    provider: deployment.provider,
-    model,
-    codec: `${codec.id}@${codec.version}`,
-    ...(hasRequest ? { request } : {}),
-    lowerings,
-    wireIds,
-    calls: out.map((c, index) => ({ ...c, index, callId: `call-${Identity.sha256(`${fingerprint}:${index}`).slice(0, 12)}-${index}` })),
-    fingerprint,
-    warnings: buildWarnings(out, deployment, key)
-  })
-}
+  }).pipe(Result.mapError(({ hint, problem, reason }) => {
+    const [definition, key] = [prepared.definition.name, Deployment.key(deployment)]
+    return withoutFrames(new PlanError({ definition, deployment: key, reason, message: `${definition} on ${key}: ${problem}`, hint }))
+  }))
 
 /**
  * A JSON description of a plan. Bodies contain the input, so they are left

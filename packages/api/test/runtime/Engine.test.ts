@@ -1,5 +1,5 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Metric, Redacted, Tracer } from "effect"
+import { ConfigProvider, Effect, Layer, Metric, Redacted, Tracer, Schema } from "effect"
 import { type Answer, Decision, Engine, Ledger, Metrics } from "../../src/index.ts"
 import { Deployment, Provider } from "../../src/providers/index.ts"
 import { ScriptedHttp } from "../../src/testing/index.ts"
@@ -23,7 +23,7 @@ describe("Engine.decide", () => {
       assert.strictEqual(team.value, "billing")
       assert.strictEqual(team.native.confidence, 0.9)
       assert.strictEqual(team.origin.resolvedModel, "jev-1.13.0")
-      assert.strictEqual(team.origin.requestedModel, "jev-latest")
+      assert.strictEqual(team.origin.requestedModel, Deployment.typesafe.defaultModel)
       assert.strictEqual(team.origin.attempt, 1)
       const urgency = r.answers.urgency
       if (urgency.status !== "answered") return assert.fail(urgency.status)
@@ -191,26 +191,14 @@ describe("Engine plan and layer", () => {
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { TYPESAFE_API_KEY: "from-env" } })))
     ))
 
-  it("UsageReducer satisfies monoid identity and associativity laws", () => {
-    const samples = [
-      { inputTokens: 0, outputTokens: 0 },
-      { inputTokens: 12, outputTokens: 3 },
-      { inputTokens: undefined, outputTokens: 5 },
-      { inputTokens: 7, outputTokens: undefined }
-    ] as const
-    const id = Engine.UsageReducer.initialValue
-    for (const a of samples) {
-      assert.deepStrictEqual(Engine.UsageReducer.combine(id, a), a)
-      assert.deepStrictEqual(Engine.UsageReducer.combine(a, id), a)
-      for (const b of samples) {
-        for (const c of samples) {
-          assert.deepStrictEqual(
-            Engine.UsageReducer.combine(Engine.UsageReducer.combine(a, b), c),
-            Engine.UsageReducer.combine(a, Engine.UsageReducer.combine(b, c))
-          )
-        }
-      }
-    }
+  // Token counts: whole, not negative, and small enough that sums stay exact.
+  const Count = Schema.UndefinedOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1_000_000_000)))
+  const Counts = Schema.Struct({ inputTokens: Count, outputTokens: Count })
+  it.prop("UsageReducer is a monoid: identity, associativity", [Counts, Counts, Counts], ([a, b, c]) => {
+    const { combine, initialValue } = Engine.UsageReducer
+    assert.deepStrictEqual(combine(initialValue, a), a)
+    assert.deepStrictEqual(combine(a, initialValue), a)
+    assert.deepStrictEqual(combine(combine(a, b), c), combine(a, combine(b, c)))
   })
 })
 

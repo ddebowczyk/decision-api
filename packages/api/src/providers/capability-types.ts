@@ -1,5 +1,4 @@
 import type * as Deployment from "./deployment.ts"
-import type { JsonObject } from "../wire/Json.ts"
 
 /** Capabilities used by planning, validation and retry. @since 0.1.0 */
 export type Values = Pick<Deployment.Snapshot,
@@ -7,27 +6,13 @@ export type Values = Pick<Deployment.Snapshot,
   | "structuredState" | "booleanCriteria" | "limits" | "tolerance"
   | "toleranceSource" | "retryableStatuses">
 
-/** Unknown is distinct from unsupported. @since 0.1.0 */
-export type Support = "supported" | "unsupported" | "unknown"
-
-/**
- * Extensible feature metadata. Declaring provider support does not implement
- * an adapter. Missing feature names mean unknown, not unsupported.
- * @since 0.1.0
- */
-export interface Feature {
-  readonly support: Support
-  readonly adapterSupport: Support
-  readonly constraints?: JsonObject
-}
-
 /** One exact pair, with provenance; plain JSON suitable for metadata. @since 0.1.0 */
 export interface Declaration {
   readonly provider: string
   readonly model: string
   readonly version: string
   readonly capabilities: Values
-  readonly features: Readonly<Record<string, Feature>>
+  readonly features: Readonly<Record<string, Deployment.Feature>>
   readonly sources: ReadonlyArray<string>
   readonly verification: Deployment.Verification
 }

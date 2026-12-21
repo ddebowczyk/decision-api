@@ -1,0 +1,44 @@
+{
+  "stream": {
+    "decisions": 16000,
+    "warmup": 8000,
+    "checkpoints": 4,
+    "concurrency": 8,
+    "stateChars": 2000,
+    "maxGrowthBytesPerDecision": 60,
+    "scenarios": {
+      "plain": {"requests": 1, "answered": 1},
+      "budget": {"requests": 1, "answered": 1},
+      "retry": {"requests": 2, "answered": 1},
+      "refused": {"requests": 1, "answered": 0},
+      "fallback": {"requests": 2, "answered": 1},
+      "ledger-sink": {"requests": 1, "answered": 1},
+      "timeout": {"requests": 1, "answered": 0}
+    }
+  },
+  "control": {"scenario": "ledger-capture", "requests": 1, "answered": 1, "minGrowthBytesPerDecision": 300},
+  "plan": {"questions": 100, "stateBytes": 1000000, "maxHeldPerStateByte": 2, "maxPeakPerStateByte": 8},
+  "retention": {
+    "decisions": 100,
+    "stateChars": [1000, 60000],
+    "tooLargeStateChars": [150000, 210000],
+    "settleMillis": 50,
+    "maxHeldPerStateByte": 0.1,
+    "outcomes": {"ok": "DecisionResult", "denied": "AiError", "junk": "AiError", "silent": "AiError", "deadline": "BudgetExhausted", "timer": "BudgetExhausted", "fallback": "AiError", "incomplete": "DecisionIncomplete", "wrong-type": "PreparationError", "bad-image": "PreparationError", "too-large": "PlanError", "direct-plan": "PlanError", "direct-send": "AiError", "bad-input": "PreparationError"}
+  },
+  "history": {"entries": [10000, 200000], "maxTimeRatio": 3, "maxBytesPerEntry": 120},
+  "replies": {
+    "unanswered": {"status": 200, "body": {"model": "jev-1.16.0", "answers": {}}},
+    "junk": {"status": 200, "body": "not a decision"},
+    "ok": {
+      "status": 200,
+      "body": {
+        "model": "jev-1.16.0",
+        "answers": {"a": {"type": "noul", "noul": 0.9}},
+        "usage": {"input_tokens": 10, "output_tokens": 1}
+      }
+    },
+    "busy": {"status": 429, "body": {"error": "busy"}},
+    "denied": {"status": 400, "body": {"error": "bad request"}}
+  }
+}

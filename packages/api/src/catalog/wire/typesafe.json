@@ -1,0 +1,8 @@
+{
+  "imageHeaders": {
+    "TypeSafe-Danger-Zone-Images": "true"
+  },
+  "maxImageBytes": 16777216,
+  "minImageSide": 280,
+  "maxImageSide": 1568
+}

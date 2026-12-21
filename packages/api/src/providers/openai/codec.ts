@@ -10,118 +10,122 @@
  *
  * @since 0.1.0
  */
-import { Match, Result, Schema } from "effect"
+import { Array as Arr, Option, Result, Schema } from "effect"
+import deployment from "../../catalog/deployments/openai.json" with { type: "json" }
+import limits from "../../catalog/wire/openai.json" with { type: "json" }
 import * as Codec from "../../wire/Codec.ts"
 import { isJsonObject, type Json, type JsonObject } from "../../wire/Json.ts"
-import type * as Question from "../../domain/Question.ts"
+import * as Question from "../../domain/Question.ts"
 import * as Wire from "../../wire/Wire.ts"
 
-const MAX_IMAGES = 128
-const MAX_INPUT_JSON_BYTES = 256 * 1024
-const utf8 = new TextEncoder()
+const ID = "openai-decisions"
+const { maxImages } = deployment.features.images.constraints
+const { maxInputJsonBytes } = limits
 
 const isInputJsonData = (state: Json): boolean =>
   isJsonObject(state) || (Array.isArray(state) && state.every(isJsonObject))
 
-const encodeInput = (spec: Codec.CallSpec): Wire.Value => {
-  const images = spec.images ?? []
-  if (typeof spec.state === "string" && images.length === 0) return spec.state
-  const statePart: Wire.Value | undefined = typeof spec.state === "string"
-    ? (spec.state.length > 0 ? Wire.obj([["type", "input_text"], ["text", spec.state]]) : undefined)
-    : isInputJsonData(spec.state)
-      ? Wire.obj([["type", "input_json"], ["data", spec.state]])
-      : (() => { throw new TypeError("OpenAiDecisions: input_json accepts a JSON object or an array of objects") })()
-  const content: Array<Wire.Value> = statePart === undefined ? [] : [statePart]
-  for (const image of images) {
-    content.push(Wire.obj([["type", "input_image"], ["image_url", `data:image/${image.format};base64,${image.dataBase64}`]]))
-  }
-  return [Wire.obj([["role", "user"], ["content", content]])]
+const encodeState = (state: Json): ReadonlyArray<Wire.Value> => {
+  if (typeof state === "string") return state.length > 0 ? [Wire.obj([["type", "input_text"], ["text", state]])] : []
+  return isInputJsonData(state)
+    ? [Wire.obj([["type", "input_json"], ["data", state]])]
+    : Codec.unencodable(ID, "a state as input_json that is neither an object nor an array of objects")
 }
 
-const described = (head: ReadonlyArray<readonly [string, Wire.Value]>, description: Question.Description | null) =>
-  Wire.obj(description === null ? head : [...head, ["description", description]])
+const encodeInput = ({ images = [], state }: Codec.CallSpec): Wire.Value =>
+  typeof state === "string" && images.length === 0
+    ? state
+    : [Wire.obj([
+      ["role", "user"],
+      ["content", [
+        ...encodeState(state),
+        ...images.map((image) => Wire.obj([["type", "input_image"], ["image_url", Codec.dataUrl(image)]]))
+      ]]
+    ])]
+
+const described = (key: string) => ({ description, label }: Question.Option<string>): Wire.Value =>
+  Wire.obj(Wire.present([[key, label], ["description", description ?? undefined]]))
 
 const encodeQuestion = (id: string, q: Question.Any): Wire.Value =>
-  Match.value(q.kind).pipe(
-    Match.when("boolean", () => {
-      if ((q as Question.BooleanQuestion).criteria !== undefined) {
-        throw new TypeError(`OpenAiDecisions: predicate "${id}" cannot carry criteria; the planner should have rejected it`)
-      }
-      return Wire.obj([["type", "predicate"], ["name", id], ["instructions", q.instructions]])
-    }),
-    Match.when("choice", () =>
-      Wire.obj([
-        ["type", "choice"],
-        ["name", id],
-        ["instructions", q.instructions],
-        ["choices", (q as Question.ChoiceQuestion<string>).options.map((o) => described([["value", o.label]], o.description))]
-      ])
-    ),
-    Match.when("score", () =>
-      Wire.obj([
-        ["type", "score"],
-        ["name", id],
-        ["instructions", q.instructions],
-        ["levels", (q as Question.ScoreQuestion<string>).levels.map((l) => described([["label", l.label]], l.description))]
-      ])
-    ),
-    Match.orElse(() => {
-      throw new TypeError(`OpenAiDecisions: no encoder for ${q.kind}; the planner should have rejected it`)
-    })
-  )
+  Question.match<Wire.Value>(q, {
+    boolean: ({ criteria, instructions }) =>
+      criteria === undefined
+        ? Wire.obj([["type", "predicate"], ["name", id], ["instructions", instructions]])
+        : Codec.unencodable(ID, `criteria on predicate "${id}"`),
+    choice: ({ instructions, options }) =>
+      Wire.obj([["type", "choice"], ["name", id], ["instructions", instructions], ["choices", options.map(described("value"))]]),
+    score: ({ instructions, levels }) =>
+      Wire.obj([["type", "score"], ["name", id], ["instructions", instructions], ["levels", levels.map(described("label"))]]),
+    other: ({ kind }) => Codec.unencodable(ID, `a ${kind} question`)
+  })
 
-const Envelope = Schema.Struct({
+const decodeEnvelope = Codec.envelopeDecoder(ID, Schema.Struct({
   model: Schema.optionalKey(Schema.String),
   answers: Schema.Array(Schema.Unknown),
   usage: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown))
-})
-const decodeEnvelope = Schema.decodeUnknownResult(Envelope)
+}))
 
-const nativeOf = (a: JsonObject) => ({ confidence: Codec.finiteOrUndefined(a["confidence"]), fields: a })
-
-/** `[{ <key>, probability }]` → entries, keyed by `key`. */
-const entries = (u: unknown, key: string): ReadonlyArray<readonly [string, number]> | undefined =>
+/** `[{ value, probability }]` as entries. */
+const probabilitiesOf = (u: unknown, outcomeOf: (value: string) => string = (value) => value) =>
   Array.isArray(u)
     ? u.map((x) =>
       isJsonObject(x)
-        ? [String(x[key]), typeof x["probability"] === "number" ? x["probability"] : Number.NaN] as const
+        ? [outcomeOf(String(x["value"])), typeof x["probability"] === "number" ? x["probability"] : Number.NaN] as const
         : ["<malformed>", Number.NaN] as const
     )
     : undefined
 
 const decodeAnswer = (q: Question.Any, a: JsonObject): Codec.DecodedAnswer => {
-  const native = nativeOf(a)
-  if (a["type"] === "refusal") return { _tag: "Refused", reason: null, native }
+  const native = Codec.nativeOf(a)
+  if (a["type"] === "refusal") return Codec.DecodedAnswer.Refused({ reason: null, native })
   const expected = q.kind === "boolean" ? "predicate" : q.kind
-  if (a["type"] !== expected) return { _tag: "Malformed", problem: `expected a ${expected} answer, got ${String(a["type"])}`, native }
-  return Match.value(q.kind).pipe(
-    Match.when("boolean", (): Codec.DecodedAnswer => {
-      const p = a["probability"]
-      return typeof p !== "number"
-        ? { _tag: "Malformed", problem: "probability is not a number", native }
-        : { _tag: "Candidate", candidate: { probabilities: [["true", p], ["false", 1 - p]] }, native }
-    }),
-    Match.when("choice", (): Codec.DecodedAnswer => {
-      const label = a["choice"]
-      return label !== undefined && typeof label !== "string"
-        ? { _tag: "Malformed", problem: "choice is not a string", native }
-        : { _tag: "Candidate", candidate: { label, probabilities: entries(a["probabilities"], "value") }, native }
-    }),
-    Match.orElse((): Codec.DecodedAnswer => {
-      const levels = (q as Question.ScoreQuestion<string>).levels
-      const probabilities = entries(a["probabilities"], "value")?.map(([i, p]) => [levels[Number(i)]?.label ?? `#${i}`, p] as const)
-      return { _tag: "Candidate", candidate: { probabilities, nativeScore: Codec.finiteOrUndefined(a["score"]) }, native }
-    })
-  )
+  if (a["type"] !== expected) return Codec.malformed(`expected a ${expected} answer, got ${String(a["type"])}`, native)
+  return Question.match(q, {
+    boolean: () => Codec.probabilityOfTrue(a["probability"], "probability", native),
+    choice: () => Codec.chosenLabel(a["choice"], probabilitiesOf(a["probabilities"]), native),
+    score: ({ levels }) =>
+      Codec.DecodedAnswer.Candidate({
+        candidate: {
+          probabilities: probabilitiesOf(a["probabilities"], Codec.levelLabel(levels)),
+          nativeScore: Codec.finiteOrUndefined(a["score"])
+        },
+        native
+      }),
+    other: ({ kind }) => Codec.malformed(`no decoder for ${kind}`, native)
+  })
 }
 
-const usageOf = (u: { readonly [k: string]: unknown } | undefined): Codec.Usage =>
-  u === undefined ? Codec.unknownUsage : {
-    inputTokens: Codec.finiteOrUndefined(u["input_tokens"]),
-    outputTokens: Codec.finiteOrUndefined(u["output_tokens"]),
-    totalTokens: Codec.finiteOrUndefined(u["total_tokens"]),
-    fields: u as JsonObject
+/** An answer in its question's position; a name, when given, must agree. */
+const decodeAt = (raw: ReadonlyArray<JsonObject>): Parameters<typeof Codec.answersOf>[1] => ({ id, question }, index) =>
+  Option.map(Arr.get(raw, index), (a) => {
+    const name = a["name"] ?? id
+    return name === id
+      ? decodeAnswer(question, a)
+      : Codec.malformed(`answer ${index} is named "${String(name)}", expected "${id}"`, Codec.nativeOf(a))
+  })
+
+/** The first answer carrying the question's name. */
+const decodeNamed = (raw: ReadonlyArray<JsonObject>): Parameters<typeof Codec.answersOf>[1] => {
+  const byName = new Map(Arr.reverse(raw).map((a) => [a["name"], a] as const))
+  return ({ id, question }) => Option.map(Option.fromUndefinedOr(byName.get(id)), (a) => decodeAnswer(question, a))
+}
+
+const preflight = ({ state }: Codec.CallSpec): ReadonlyArray<Codec.Problem> => {
+  if (typeof state === "string") return []
+  if (!isInputJsonData(state)) {
+    return [{
+      problem: "OpenAI input_json accepts only a JSON object or an array of objects",
+      hint: "Wrap primitive or non-object array input in an object, or send string input"
+    }]
   }
+  const size = Wire.byteLength(Wire.stringify(state))
+  return size > maxInputJsonBytes
+    ? [{
+      problem: `OpenAI input_json is ${size} bytes, exceeding the ${maxInputJsonBytes}-byte limit`,
+      hint: "Reduce the JSON payload size or send text input"
+    }]
+    : []
+}
 
 /**
  * The OpenAI Decisions codec, version 2.
@@ -129,32 +133,13 @@ const usageOf = (u: { readonly [k: string]: unknown } | undefined): Codec.Usage 
  * @since 0.1.0
  */
 export const codec: Codec.Codec = {
-  id: "openai-decisions",
+  id: ID,
   version: "2",
-  preflight: (spec) => {
-    if (typeof spec.state === "string") return []
-    if (!isInputJsonData(spec.state)) {
-      return [{
-        problem: "OpenAI input_json accepts only a JSON object or an array of objects",
-        hint: "Wrap primitive or non-object array input in an object, or send string input"
-      }]
-    }
-    const compact = Wire.stringify(spec.state)
-    // Skip Uint8Array allocation when UTF-16 length already proves <= 256 KiB.
-    if (compact.length * 3 <= MAX_INPUT_JSON_BYTES) return []
-    const size = compact.length > MAX_INPUT_JSON_BYTES ? compact.length : utf8.encode(compact).length
-    if (size > MAX_INPUT_JSON_BYTES) {
-      return [{
-        problem: `OpenAI input_json is ${size} bytes, exceeding the 256 KiB limit`,
-        hint: "Reduce the JSON payload size or send text input"
-      }]
-    }
-    return []
-  },
+  preflight,
   images: {
     preflight: (images) =>
-      images.length > MAX_IMAGES
-        ? [{ problem: `OpenAI Decisions accepts at most ${MAX_IMAGES} images per request`, hint: "Send fewer images" }]
+      images.length > maxImages
+        ? [{ problem: `OpenAI Decisions accepts at most ${maxImages} images per request`, hint: "Send fewer images" }]
         : []
   },
   encode: (spec) => Wire.obj([
@@ -162,29 +147,13 @@ export const codec: Codec.Codec = {
     ["input", encodeInput(spec)],
     ["questions", spec.questions.map(({ id, question }) => encodeQuestion(id, question))]
   ]),
-  decode: (spec, body) => {
-    const r = decodeEnvelope(body)
-    if (Result.isFailure(r)) return Result.fail(new Codec.CodecError({ codec: "openai-decisions", message: r.failure.message }))
-    const env = r.success
-    const raw = env.answers.map((a) => (isJsonObject(a) ? a : {}))
-    const answers = new Map<string, Codec.DecodedAnswer>()
-    if (raw.length === spec.questions.length) {
-      spec.questions.forEach(({ id, question }, i) => {
-        const a = raw[i]!
-        const name = a["name"]
-        answers.set(
-          id,
-          name === null || name === undefined || name === id
-            ? decodeAnswer(question, a)
-            : { _tag: "Malformed", problem: `answer ${i} is named "${String(name)}", expected "${id}"`, native: nativeOf(a) }
-        )
-      })
-    } else {
-      for (const { id, question } of spec.questions) {
-        const a = raw.find((x) => x["name"] === id)
-        if (a !== undefined) answers.set(id, decodeAnswer(question, a))
+  decode: (spec, body) =>
+    Result.map(decodeEnvelope(body), ({ answers, model, usage }) => {
+      const raw = answers.map((a) => (isJsonObject(a) ? a : {}))
+      return {
+        reportedModel: model ?? null,
+        answers: Codec.answersOf(spec, raw.length === spec.questions.length ? decodeAt(raw) : decodeNamed(raw)),
+        usage: Codec.usageOf(usage, Codec.TOKEN_FIELDS)
       }
-    }
-    return Result.succeed({ reportedModel: env.model ?? null, answers, usage: usageOf(env.usage) })
-  }
+    })
 }

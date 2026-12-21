@@ -1,25 +1,24 @@
-import type { Codec } from "../../wire/Codec.ts"
+import deployment from "../../catalog/deployments/clef.json" with { type: "json" }
+import limits from "../../catalog/wire/clef.json" with { type: "json" }
+import * as Codec from "../../wire/Codec.ts"
 import * as SystemOne from "../../wire/SystemOne.ts"
 
-const mib = 1024 * 1024
+const { maxImages } = deployment.features.images.constraints
+const { maxImageBytes, maxImagePixels, maxTotalImageBytes, tokensPerImage } = limits
 
-export const codec: Codec = {
+export const codec: Codec.Codec = {
   ...SystemOne.codec,
   id: "clef-system-one",
   images: {
-    estimateTokens: (images) => images.length * 1024,
-    preflight: (images) => {
-      if (images.length > 4 || images.reduce((sum, image) => sum + image.bytes, 0) > 8 * mib) {
-        return [{ problem: "Clef accepts at most four images and 8 MiB of decoded image data", hint: "Send fewer or smaller images" }]
-      }
-      return images.flatMap((image, index) =>
-        image.bytes > 4 * mib || image.width * image.height > 16_000_000
-          ? [{ problem: `image ${index + 1} exceeds Clef's image limits`, hint: "Use images up to 4 MiB and 16 megapixels each" }]
-          : []
-      )
-    }
+    estimateTokens: (images) => images.length * tokensPerImage,
+    preflight: (images) =>
+      images.length > maxImages || Codec.totalBytes(images) > maxTotalImageBytes
+        ? [{ problem: `Clef accepts at most ${maxImages} images and ${maxTotalImageBytes} bytes of decoded image data`, hint: "Send fewer or smaller images" }]
+        : images.flatMap((image, index) =>
+          image.bytes > maxImageBytes || image.width * image.height > maxImagePixels
+            ? [{ problem: `image ${index + 1} exceeds Clef's image limits`, hint: `Use images up to ${maxImageBytes} bytes and ${maxImagePixels} pixels each` }]
+            : []
+        )
   },
-  encode: (spec) => SystemOne.encode(spec, spec.images?.length
-    ? [["images", spec.images.map((image) => `data:image/${image.format};base64,${image.dataBase64}`)]]
-    : [])
+  encode: SystemOne.encodeWithImages
 }

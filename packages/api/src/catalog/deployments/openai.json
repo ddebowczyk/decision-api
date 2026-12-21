@@ -1,0 +1,26 @@
+{
+  "id": "openai",
+  "description": "OpenAI Decisions (`gpt-6-luna`). Ordered questions; string, structured JSON (`input_json`), and image (`input_image`) inputs. Descriptions are plain text, so structured descriptions need `stringify-description`. Grouping is independent per the guide.",
+  "version": "2026-12-19",
+  "provider": "openai",
+  "codec": "openai-decisions",
+  "baseUrl": "https://api.openai.com",
+  "path": "/v1/decisions",
+  "defaultModel": "gpt-6-luna",
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } },
+    { "kind": "choice", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 255, "evidence": "exact" } },
+    { "kind": "score", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 10, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": false,
+  "structuredState": true,
+  "booleanCriteria": false,
+  "limits": { "questionsPerCall": { "value": 400, "evidence": "exact" }, "stateChars": { "value": 10485760, "evidence": "exact" } },
+  "retryableStatuses": [429, 500, 502, 503, 504],
+  "verification": "live-tested",
+  "sources": ["https://developers.openai.com/api/docs/guides/decisions", "https://developers.openai.com/api/reference/resources/decisions/methods/create"],
+  "env": { "prefix": "OPENAI", "apiKey": ["OPENAI_API_KEY"] },
+  "features": { "images": { "support": "supported", "adapterSupport": "supported", "constraints": { "maxImages": 128 } } }
+}

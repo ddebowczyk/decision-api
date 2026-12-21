@@ -10,7 +10,7 @@
  *
  * @since 0.1.0
  */
-import { Effect, ExecutionPlan, Layer } from "effect"
+import { Effect, ExecutionPlan, Layer, Predicate } from "effect"
 import * as AiError from "effect/ai/AiError"
 import type * as Engine from "./Engine.ts"
 import * as Ledger from "./Ledger.ts"
@@ -38,11 +38,10 @@ type EngineLayer = Layer.Layer<Engine.Engine, any, any>
  * @since 0.1.0
  */
 export const eligibility = (options: Options = {}) => {
-  const reasons = new Set<string>(options.on ?? [])
+  const reasons = new Set<unknown>(options.on ?? [])
   return (error: unknown): boolean => {
     if (AiError.isAiError(error)) return true
-    const tagged = error as { readonly _tag?: string; readonly reason?: string }
-    return tagged._tag === "PlanError" && tagged.reason !== undefined && reasons.has(tagged.reason)
+    return Predicate.isTagged(error, "PlanError") && Predicate.hasProperty(error, "reason") && reasons.has(error.reason)
   }
 }
 
@@ -97,7 +96,7 @@ export const run = <E2, R2>(chain: Chain<E2, R2>) =>
     )
   ).pipe(
     Effect.map(([a, attempts]) =>
-      (a as { readonly _tag?: string })._tag === "DecisionResult" ? ({ ...a, attempts }) as A : a
+      Predicate.isTagged(a, "DecisionResult") ? ({ ...a, attempts }) : a
     ),
     Effect.withSpan("Fallback.run", { attributes: { "decision.fallback.steps": chain.size } })
-  ) as Effect.Effect<A, E | E2, Exclude<R, Engine.Engine> | R2>
+  )

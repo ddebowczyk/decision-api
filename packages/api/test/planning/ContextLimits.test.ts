@@ -17,6 +17,9 @@ describe("scoped context limits", () => {
   it("enforces character limits and splits request context only between independent questions", () => {
     const state = Planner.plan(prepared, withLimits({ stateChars: exact(4) }))
     assert.isTrue(Result.isFailure(state) && state.failure.reason === "too-large")
+    const emoji = Effect.runSync(Decision.prepare(Questions, "😀😀😀"))
+    assert.isTrue(Result.isSuccess(Planner.plan(emoji, withLimits({ stateChars: exact(3) }))), "an emoji is one character")
+    assert.isTrue(Result.isFailure(Planner.plan(emoji, withLimits({ stateChars: exact(2) }))))
     const plan = Result.getOrThrow(Planner.plan(prepared, withLimits({ requestTokens: exact(85) })))
     assert.deepEqual(plan.calls.map((call) => call.questionIds), [["a"], ["b"]])
     assert.isTrue(plan.warnings.some((warning) => warning.includes("heuristic")))

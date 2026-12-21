@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Decision, Engine, Q } from "../../src/index.ts"
+import { Decision, Deployment, Engine, Q } from "../../src/index.ts"
 import { Provider } from "../../src/providers/index.ts"
 import { redImage, Visual } from "../fixtures/visual.ts"
 import { has } from "./support.ts"
@@ -28,7 +28,7 @@ describe.runIf(has("LEVANTO_API_KEY") || has("SAGE_API_KEY"))("Sage native live"
       const result = yield* Engine.decide(Verify, "The storefront is painted red.", { requireNativeAbstention: true })
       const answer = result.answers.known
       assert.isTrue(answer.status === "answered" && answer.value > 0.5)
-      assert.strictEqual(answer.origin.resolvedModel, "levanto-sage-2")
+      assert.strictEqual(answer.origin.resolvedModel, Deployment.levantoNative.defaultModel)
       assert.property(answer.native.fields["meta"], "reasoning")
     }).pipe(Effect.provide(live(Provider.levanto({ mode: "native", reasoning: "on" })))))
 })

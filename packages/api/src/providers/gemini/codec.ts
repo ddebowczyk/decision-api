@@ -5,177 +5,103 @@
  *
  * @since 0.4.0
  */
-import { Match, Result, Schema } from "effect"
+import { Option, Predicate, Result, Schema } from "effect"
+import deployment from "../../catalog/deployments/gemini.json" with { type: "json" }
+import limits from "../../catalog/wire/gemini.json" with { type: "json" }
 import * as Codec from "../../wire/Codec.ts"
-import { isJsonObject, type JsonObject } from "../../wire/Json.ts"
-import type * as Question from "../../domain/Question.ts"
+import type { JsonObject } from "../../wire/Json.ts"
+import * as Question from "../../domain/Question.ts"
+import * as SystemOne from "../../wire/SystemOne.ts"
 import * as Wire from "../../wire/Wire.ts"
 
-const QUESTION_KEY = /^[A-Za-z0-9_-]{1,64}$/
+const ID = "gemini-decisions"
+const QUESTION_ID = new RegExp(limits.questionIdPattern)
 const CONTROL_CHAR = /[\x00-\x1f\x7f]/
 const NON_ASCII_OR_NON_SPACE_WS = /[^\S ]/
-const MAX_OPTION_KEY_CHARS = 128
-const MAX_INLINE_IMAGE_BYTES = 100 * 1024 * 1024
+const { maxBytes } = deployment.features.images.constraints
 
-// Each UTF-16 code unit encodes to at most 3 UTF-8 bytes, so <= 128 chars
-// is guaranteed <= 384 UTF-8 bytes (within Gemini's 512-byte cap) without allocating.
+// Each UTF-16 code unit encodes to at most 3 UTF-8 bytes, so the character
+// limit also keeps labels within Gemini's 512-byte cap without encoding them.
 const validOptionKey = (label: string): boolean =>
   label.length > 0 &&
-  label.length <= MAX_OPTION_KEY_CHARS &&
+  label.length <= limits.maxOptionKeyChars &&
   label === label.trim() &&
   !CONTROL_CHAR.test(label) &&
   !NON_ASCII_OR_NON_SPACE_WS.test(label)
 
-const formatLevel = (level: Question.Option<string>): string =>
-  typeof level.description === "string" && level.description.length > 0
-    ? `${level.label}: ${level.description}`
-    : level.label
+const formatLevel = ({ description, label }: Question.Option<string>): string =>
+  typeof description === "string" && description.length > 0 ? `${label}: ${description}` : label
 
-const encodeBooleanCriteria = (criteria: Question.BooleanQuestion["criteria"]): ReadonlyArray<readonly [string, Wire.Value]> => {
-  if (criteria === undefined) return []
-  const fields: ReadonlyArray<readonly [string, Wire.Value]> = [
-    ...(criteria.true !== undefined ? [["true_description", criteria.true] as const] : []),
-    ...(criteria.false !== undefined ? [["false_description", criteria.false] as const] : [])
-  ]
-  return fields.length > 0 ? [["criteria", Wire.obj(fields)]] : []
+const criteriaOf = ({ criteria }: Question.BooleanQuestion): ReadonlyArray<readonly [string, Wire.Value]> => {
+  const entries = Wire.present([["true_description", criteria?.true], ["false_description", criteria?.false]])
+  return entries.length > 0 ? [["criteria", Wire.obj(entries)]] : []
 }
 
 const encodeQuestion = (q: Question.Any): Wire.Value =>
-  Match.value(q.kind).pipe(
-    Match.when("boolean", () => {
-      const b = q as Question.BooleanQuestion
-      return Wire.obj([["type", "noul"], ["instructions", b.instructions], ...encodeBooleanCriteria(b.criteria)])
-    }),
-    Match.when("choice", () =>
-      Wire.obj([
-        ["type", "choice"],
-        ["instructions", q.instructions],
-        ["criteria", Wire.obj((q as Question.ChoiceQuestion<string>).options.map((o) => [o.label, o.description ?? ""]))]
-      ])
-    ),
-    Match.when("score", () =>
-      Wire.obj([
-        ["type", "score"],
-        ["instructions", q.instructions],
-        ["criteria", (q as Question.ScoreQuestion<string>).levels.map(formatLevel)]
-      ])
-    ),
-    Match.orElse(() => {
-      throw new TypeError(`GeminiDecisions: no encoder for ${q.kind}; the planner should have rejected it`)
-    })
-  )
+  Question.match<Wire.Value>(q, {
+    boolean: (b) => Wire.obj([["type", "noul"], ["instructions", b.instructions], ...criteriaOf(b)]),
+    choice: ({ instructions, options }) =>
+      Wire.obj([["type", "choice"], ["instructions", instructions], ["criteria", Wire.obj(options.map((o) => [o.label, o.description ?? ""]))]]),
+    score: ({ instructions, levels }) =>
+      Wire.obj([["type", "score"], ["instructions", instructions], ["criteria", levels.map(formatLevel)]]),
+    other: ({ kind }) => Codec.unencodable(ID, `a ${kind} question`)
+  })
 
-const encodeInput = (spec: Codec.CallSpec): Wire.Value => {
-  if (typeof spec.state !== "string") {
-    throw new TypeError("GeminiDecisions: input must be a string; allow the stringify-state lowering for object state")
-  }
-  const images = spec.images ?? []
-  if (images.length === 0) return spec.state
+const encodeInput = ({ images = [], state }: Codec.CallSpec): Wire.Value => {
+  if (typeof state !== "string") return Codec.unencodable(ID, "a state that is not text without the stringify-state lowering")
+  if (images.length === 0) return state
   return [
-    ...(spec.state.length > 0 ? [Wire.obj([["type", "text"], ["text", spec.state]])] : []),
+    ...(state.length > 0 ? [Wire.obj([["type", "text"], ["text", state]])] : []),
     ...images.map((image) => Wire.obj([["type", "image"], ["data", image.dataBase64], ["mime_type", `image/${image.format}`]]))
   ]
 }
 
-const Envelope = Schema.Struct({
+const Fields = Schema.Record(Schema.String, Schema.Unknown)
+const decodeEnvelope = Codec.envelopeDecoder(ID, Schema.Struct({
   model: Schema.optionalKey(Schema.String),
-  answers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-  usage: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-  prompt_feedback: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown))
-})
-const decodeEnvelope = Schema.decodeUnknownResult(Envelope)
+  answers: Schema.optionalKey(Fields),
+  usage: Schema.optionalKey(Fields),
+  prompt_feedback: Schema.optionalKey(Fields)
+}))
 
-const nativeOf = (a: JsonObject) => ({ confidence: Codec.finiteOrUndefined(a["confidence"]), fields: a })
+const nonEmptyText = (fields: typeof Fields.Type | undefined, key: string): Option.Option<string> =>
+  Codec.field(fields, key).pipe(Option.filter(Predicate.isString), Option.filter((text) => text.length > 0))
 
-const entriesOf = (u: unknown): ReadonlyArray<readonly [string, number]> | undefined =>
-  isJsonObject(u)
-    ? Object.entries(u).map(([k, v]) => [k, typeof v === "number" ? v : Number.NaN] as const)
-    : undefined
-
-const decodeAnswer = (q: Question.Any, a: JsonObject): Codec.DecodedAnswer => {
-  const native = nativeOf(a)
-  const expected = q.kind === "boolean" ? "noul" : q.kind
-  if (a["type"] !== undefined && a["type"] !== expected) {
-    return { _tag: "Malformed", problem: `expected a ${expected} answer, got ${String(a["type"])}`, native }
-  }
-  return Match.value(q.kind).pipe(
-    Match.when("boolean", (): Codec.DecodedAnswer => {
-      const p = a["noul"]
-      return typeof p !== "number"
-        ? { _tag: "Malformed", problem: "noul probability is not a number", native }
-        : { _tag: "Candidate", candidate: { probabilities: [["true", p], ["false", 1 - p]] }, native }
-    }),
-    Match.when("choice", (): Codec.DecodedAnswer => {
-      const label = a["choice"]
-      return label !== undefined && typeof label !== "string"
-        ? { _tag: "Malformed", problem: "choice is not a string", native }
-        : { _tag: "Candidate", candidate: { label, probabilities: entriesOf(a["probabilities"]) }, native }
-    }),
-    Match.orElse((): Codec.DecodedAnswer => {
-      const levels = (q as Question.ScoreQuestion<string>).levels
-      const probabilities = entriesOf(a["probabilities"])?.map(([i, p]) => [levels[Number(i)]?.label ?? `#${i}`, p] as const)
-      return { _tag: "Candidate", candidate: { probabilities, nativeScore: Codec.finiteOrUndefined(a["score"]) }, native }
-    })
+/** The refusal every unanswered question gets when the prompt was blocked. */
+const blockedBy = (feedback: typeof Fields.Type | undefined): Option.Option<Codec.DecodedAnswer> =>
+  nonEmptyText(feedback, "block_reason").pipe(
+    Option.map((reason) =>
+      Codec.DecodedAnswer.Refused({
+        reason: Option.getOrElse(nonEmptyText(feedback, "block_reason_message"), () => reason),
+        native: { ...Codec.noNative, fields: { prompt_feedback: feedback as JsonObject } }
+      })
+    )
   )
-}
 
-const usageOf = (u: { readonly [k: string]: unknown } | undefined): Codec.Usage =>
-  u === undefined ? Codec.unknownUsage : {
-    inputTokens: Codec.finiteOrUndefined(u["total_input_tokens"]),
-    outputTokens: Codec.finiteOrUndefined(u["total_output_tokens"]),
-    totalTokens: Codec.finiteOrUndefined(u["total_tokens"]),
-    fields: u as JsonObject
-  }
+const invalidOptions = (id: string, q: Question.Any): ReadonlyArray<Codec.Problem> =>
+  Question.match<ReadonlyArray<Codec.Problem>>(q, {
+    choice: ({ options }) =>
+      options.filter((o) => !validOptionKey(o.label)).map((o) => ({
+        problem: `choice option "${o.label}" in "${id}" violates Gemini's option key rules`,
+        hint: `Use 1..${limits.maxOptionKeyChars} characters without leading/trailing spaces, control chars, or non-ASCII spaces`
+      })),
+    boolean: () => [],
+    score: () => [],
+    other: () => []
+  })
 
-function* preflightProblems(spec: Codec.CallSpec): IterableIterator<Codec.Problem> {
-  if (typeof spec.state === "string" && spec.state.length === 0 && !(spec.images?.length)) {
-    yield { problem: "Gemini Decisions input cannot be empty", hint: "Provide non-empty text input or at least one image" }
-  }
-  for (const { id, question } of spec.questions) {
-    if (!QUESTION_KEY.test(id)) {
-      yield {
-        problem: `question id "${id}" does not match Gemini's key rule ([A-Za-z0-9_-]{1,64})`,
-        hint: `Rename "${id}" to 1..64 ASCII [A-Za-z0-9_-] characters or set wireIds: "neutral"`
-      }
-    }
-    if (question.kind === "choice") {
-      for (const o of (question as Question.ChoiceQuestion<string>).options) {
-        if (!validOptionKey(o.label)) {
-          yield {
-            problem: `choice option "${o.label}" in "${id}" violates Gemini's option key rules`,
-            hint: "Use 1..128 characters (<= 512 UTF-8 bytes) without leading/trailing spaces, control chars, or non-ASCII spaces"
-          }
-        }
-      }
-    }
-  }
-}
-
-function* decodeEntries(
-  spec: Codec.CallSpec,
-  rawAnswers: Readonly<Record<string, unknown>> | undefined,
-  blockReason: string | undefined,
-  blockMessage: string | undefined,
-  feedback: Readonly<Record<string, unknown>> | undefined
-): IterableIterator<readonly [string, Codec.DecodedAnswer]> {
-  for (const { id, question } of spec.questions) {
-    const raw = rawAnswers?.[id]
-    if (raw !== undefined) {
-      yield [
-        id,
-        isJsonObject(raw)
-          ? decodeAnswer(question, raw)
-          : { _tag: "Malformed", problem: "answer is not an object", native: { confidence: undefined, fields: {} } }
-      ]
-    } else if (blockReason !== undefined) {
-      yield [id, {
-        _tag: "Refused",
-        reason: blockMessage ?? blockReason,
-        native: { confidence: undefined, fields: { prompt_feedback: feedback as JsonObject } }
-      }]
-    }
-  }
-}
+const preflight = ({ images = [], questions, state }: Codec.CallSpec): ReadonlyArray<Codec.Problem> => [
+  ...(state === "" && images.length === 0
+    ? [{ problem: "Gemini Decisions input cannot be empty", hint: "Provide non-empty text input or at least one image" }]
+    : []),
+  ...questions.flatMap(({ id, question }) => [
+    ...(QUESTION_ID.test(id) ? [] : [{
+      problem: `question id "${id}" does not match Gemini's key rule (${limits.questionIdPattern})`,
+      hint: `Rename "${id}" to match, or set wireIds: "neutral"`
+    }]),
+    ...invalidOptions(id, question)
+  ])
+]
 
 /**
  * The Google Gemini Decisions codec, version 1.
@@ -183,13 +109,13 @@ function* decodeEntries(
  * @since 0.4.0
  */
 export const codec: Codec.Codec = {
-  id: "gemini-decisions",
+  id: ID,
   version: "1",
-  preflight: (spec) => Array.from(preflightProblems(spec)),
+  preflight,
   images: {
     preflight: (images) =>
-      images.reduce((sum, image) => sum + image.bytes, 0) > MAX_INLINE_IMAGE_BYTES
-        ? [{ problem: "Gemini Decisions accepts at most 100 MiB of inline image data per request", hint: "Send fewer or smaller images" }]
+      Codec.totalBytes(images) > maxBytes
+        ? [{ problem: `Gemini Decisions accepts at most ${maxBytes} bytes of inline image data per request`, hint: "Send fewer or smaller images" }]
         : []
   },
   encode: (spec) => Wire.obj([
@@ -197,21 +123,17 @@ export const codec: Codec.Codec = {
     ["input", encodeInput(spec)],
     ["questions", Wire.obj(spec.questions.map(({ id, question }) => [id, encodeQuestion(question)]))]
   ]),
-  decode: (spec, body) => {
-    const r = decodeEnvelope(body)
-    if (Result.isFailure(r)) return Result.fail(new Codec.CodecError({ codec: "gemini-decisions", message: r.failure.message }))
-    const env = r.success
-    const feedback = env.prompt_feedback
-    const blockReason = feedback !== undefined && typeof feedback["block_reason"] === "string" && feedback["block_reason"].length > 0
-      ? feedback["block_reason"]
-      : undefined
-    if (env.answers === undefined && blockReason === undefined) {
-      return Result.fail(new Codec.CodecError({ codec: "gemini-decisions", message: "missing answers object" }))
-    }
-    const blockMessage = feedback !== undefined && typeof feedback["block_reason_message"] === "string" && feedback["block_reason_message"].length > 0
-      ? feedback["block_reason_message"]
-      : blockReason
-    const answers = new Map(decodeEntries(spec, env.answers, blockReason, blockMessage, feedback))
-    return Result.succeed({ reportedModel: env.model ?? null, answers, usage: usageOf(env.usage) })
-  }
+  decode: (spec, body) =>
+    Result.flatMap(decodeEnvelope(body), ({ answers, model, prompt_feedback, usage }) => {
+      const blocked = blockedBy(prompt_feedback)
+      if (answers === undefined && Option.isNone(blocked)) {
+        return Result.fail(new Codec.CodecError({ codec: ID, message: "missing answers object" }))
+      }
+      return Result.succeed({
+        reportedModel: model ?? null,
+        answers: Codec.answersOf(spec, ({ id, question }) =>
+          Codec.field(answers, id).pipe(Option.map((raw) => SystemOne.decodeAnswer(question, raw)), Option.orElse(() => blocked))),
+        usage: Codec.usageOf(usage, { input: "total_input_tokens", output: "total_output_tokens", total: "total_tokens" })
+      })
+    })
 }

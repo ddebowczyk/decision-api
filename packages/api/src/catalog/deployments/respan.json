@@ -1,0 +1,26 @@
+{
+  "id": "respan",
+  "description": "RESPAN span-01, hosted. Boolean questions only, as behaviors over a conversation span (`Respan.Span`); each behavior is its own branch, so questions are independent. No published body, token or behavior-count limits (the docs say there is no behavior cap; oversized spans get 413).",
+  "version": "2026-10-18",
+  "provider": "respan",
+  "codec": "respan",
+  "baseUrl": "https://api.respan.ai",
+  "path": "/api/v1/scores",
+  "defaultModel": "span-01-free",
+  "grouping": "independent",
+  "groupingSource": "documented",
+  "primitives": [
+    { "kind": "boolean", "version": "1", "minOutcomes": 2, "maxOutcomes": { "value": 2, "evidence": "exact" } }
+  ],
+  "structuredDescriptions": false,
+  "structuredState": true,
+  "booleanCriteria": true,
+  "retryableStatuses": [424, 429, 503, 504],
+  "verification": "live-tested",
+  "sources": [
+    "https://respan.ai/docs/openapi.json",
+    "https://www.respan.ai/docs/apis/gateway/run-span-01",
+    "https://www.respan.ai/docs/documentation/span-01/concept"
+  ],
+  "env": { "prefix": "RESPAN", "apiKey": ["RESPAN_API_KEY"] }
+}

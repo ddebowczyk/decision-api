@@ -1,0 +1,10 @@
+{
+  "AuthenticationError": "Check the provider key (such as TYPESAFE_API_KEY; the deployment lists its variables in env.apiKey) or pass apiKey to the Provider",
+  "RateLimitError": "Slow down; the engine retries with Retry-After. Raise provider retry.times or Budget.limit if this persists",
+  "QuotaExhaustedError": "The account is out of quota; add a fallback engine or top up",
+  "InvalidRequestError": "The provider rejected the request: check the model name and the message; Planner.preview shows what is sent",
+  "InternalProviderError": "The provider failed; it is retried when the deployment documents the status as transient. Add a fallback",
+  "NetworkError": "No response; check connectivity, baseUrl and the provider timeout",
+  "InvalidOutputError": "The provider's response could not be used; the ledger entry has the request id to report",
+  "UnknownError": "Unexpected provider response; the ledger entry has the status and request id"
+}
