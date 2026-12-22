@@ -5,10 +5,10 @@ For agents that write code with the library or change it. Start with the [agent 
 ## Use the library
 
 1. **Inspect before sending.** `Decision.describe(def)` and `Planner.preview(plan)` return JSON. `Planner.plan` is pure and makes no calls, so you can check whether a deployment can run a definition without network or keys (`examples/preview.ts`).
-2. **Read `hint`.** `PlanError`, `PreparationError`, `DecisionIncomplete`, `BudgetExhausted` and `DefinitionError` all carry one. For any error, `Errors.explain(e)` gives `{ tag, message, hint, retryable }`, and `Errors.classify(e)` says whether it is `unavailable`, `exhausted` (budget), `rejected` or `misconfigured`. A `PlanError` also has a machine-readable `reason`, one of `unsupported`, `joint-unsupported`, `isolation-required`, `unknown-grouping`, `lowering-required`, `too-large`, `stale-plan` or `provider-constraint` (a codec's own rule, e.g. RESPAN's span input or Classifier.dev's label length).
+2. **Read `hint`.** `PlanError`, `PreparationError`, `DecisionIncomplete`, `BudgetExhausted`, `DefinitionError` and `DiscernCriteriaError` all carry one. For any error, `Errors.explain(e)` gives `{ tag, message, hint, retryable }`, and `Errors.classify(e)` says whether it is `unavailable`, `exhausted` (budget), `rejected` or `misconfigured`. A `PlanError` also has a machine-readable `reason`, one of `unsupported`, `joint-unsupported`, `isolation-required`, `unknown-grouping`, `lowering-required`, `too-large`, `stale-plan` or `provider-constraint` (a codec's own rule, e.g. RESPAN's span input or Classifier.dev's label length).
 3. **Branch on `status`, not on exceptions.** A refused or invalid answer is part of the result. Use `decideAll` only when every answer must be `answered`; it fails with `DecisionIncomplete` otherwise.
 4. **Opt into lowerings explicitly.** Only `allow: [...]` changes what gets sent. Do not add a lowering to make a `PlanError` go away without telling the user what it changes. For example, `split-for-isolation` multiplies the number of calls.
-5. **Read `evidence.undetermined` where it exists.** RESPAN reports mass for "cannot be judged from the input"; the outcome probabilities are then conditional on the question being answerable.
+5. **Read `evidence.undetermined` where it exists.** RESPAN reports mass for "cannot be judged from the input"; the outcome probabilities are then conditional on the question being answerable. [Discern](src/discern/AnswerDiscernment.ts) checks it for you against a required `maxUndetermined`.
 6. **Pin models in production.** On an alias such as `jev-latest`, `origin.resolvedModel` is null when the provider only echoes the alias (Perplexity does).
 7. **Use `Engine.layerFor` per fallback step.** Do not share one engine layer constant between an outer `provide` and a fallback step: Effect v4 memoizes layers, and the outer engine would answer.
 
@@ -33,6 +33,7 @@ For agents that write code with the library or change it. Start with the [agent 
 | Path | Contents |
 | --- | --- |
 | `src/domain/` | Questions, prepared decisions, answers, evidence, validation and identity |
+| `src/discern/` | Pure checks of one answer against decoded criteria, exported as `@decisions/api/discern`; imports only `effect` and `src/domain/` |
 | `src/planning/` | Pure planning, capability checks and request partitioning |
 | `src/runtime/` | Engine (`LiveEngine`, `LocalEngine`), HTTP transport, retries, fallback, budget, ledger and metrics |
 | `src/wire/` | JSON and wire encoding, codec contract and shared System One codec |

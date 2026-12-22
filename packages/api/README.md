@@ -39,6 +39,47 @@ const program = Engine.decide(Triage, { subject: "Double charge", body: "Charged
 
 Answers that are refused or invalid are values in the result. Failures of the call itself (network, auth, rate limit, provider error) go to the error channel as `AiError`, where retry and fallback handle them.
 
+## Decide whether to act on an answer
+
+`@decisions/api/discern` checks an answer against limits you supply. It never
+reads the provider's own confidence as a probability.
+
+```ts
+import { Effect, Match } from "effect"
+import * as Discern from "@decisions/api/discern"
+
+const teamFor = (answers: Decision.Answers<typeof Triage>, criteria: Discern.ChoiceCriteria) =>
+  Match.valueTags(Discern.discernChoiceAnswer(answers.team, criteria), {
+    Certain: ({ value }) => value,
+    Uncertain: ({ reason }) => `ask a human: ${reason._tag}`,
+    Unanswered: ({ answer }) => `ask a human: ${answer.status}`
+  })
+
+const routed = Effect.gen(function*() {
+  // Decode configuration once, before the first request.
+  const criteria = yield* Effect.fromResult(Discern.decodeChoiceCriteria({ minProbability: 0.8, maxUndetermined: 0 }))
+  const { answers } = yield* Engine.decide(Triage, { subject: "Double charge", body: "Charged twice" })
+  return teamFor(answers, criteria)
+})
+```
+
+`discernBooleanAnswer` does the same for P(true) with a band: below `lower` is
+`Certain(false)`, at or above `upper` is `Certain(true)`, and the rest is
+`Uncertain`. `maxUndetermined` is required because RESPAN reports a small mass
+even on clear answers; `0` accepts none.
+
+When every doubt leads to the same place, `certainValue` turns a result into an
+`Option`, so several checks combine with `Option.all`:
+
+```ts
+const refundTeam = Option.all({
+  team: Discern.certainValue(Discern.discernChoiceAnswer(answers.team, criteria)),
+  refund: Discern.certainValue(Discern.discernBooleanAnswer(answers.refund, band))
+})
+```
+
+A decided no is `Some(false)`, not none.
+
 ## Concepts
 
 | Module | Purpose |

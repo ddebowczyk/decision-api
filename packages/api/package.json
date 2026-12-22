@@ -1,6 +1,6 @@
 {
   "name": "@decisions/api",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "description": "Typed, provider-portable decision API on Effect v4",
   "type": "module",
   "license": "UNLICENSED",
@@ -8,6 +8,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./discern": "./src/discern/index.ts",
     "./providers": "./src/providers/index.ts",
     "./testing": "./src/testing/index.ts"
   },

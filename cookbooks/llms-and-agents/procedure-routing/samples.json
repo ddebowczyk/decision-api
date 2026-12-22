@@ -1,0 +1,129 @@
+[
+  {
+    "request": {
+      "ask": "Is this safe to ship?",
+      "change": {
+        "state": "approved",
+        "summary": "Drop the deprecated retry field",
+        "diff": "- retry?: number"
+      }
+    },
+    "answers": {
+      "procedure": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "review": 0.9,
+          "explain": 0.04,
+          "release": 0.05,
+          "none": 0.01
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "ask": "What does this do?",
+      "change": {
+        "state": "released",
+        "summary": "Drop the deprecated retry field",
+        "diff": "- retry?: number"
+      }
+    },
+    "answers": {
+      "procedure": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "explain": 0.97,
+          "none": 0.03
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "ask": "Please release it",
+      "change": {
+        "state": "approved",
+        "summary": "Drop the deprecated retry field",
+        "diff": "- retry?: number"
+      }
+    },
+    "answers": {
+      "procedure": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "review": 0.06,
+          "explain": 0.01,
+          "release": 0.92,
+          "none": 0.01
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "ask": "Release it again",
+      "change": {
+        "state": "released",
+        "summary": "Drop the deprecated retry field",
+        "diff": "- retry?: number"
+      }
+    },
+    "answers": {
+      "procedure": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "explain": 0.08,
+          "none": 0.92
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "ask": "Have a look at this",
+      "change": {
+        "state": "draft",
+        "summary": "Drop the deprecated retry field",
+        "diff": "- retry?: number"
+      }
+    },
+    "answers": {
+      "procedure": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "review": 0.52,
+          "explain": 0.46,
+          "none": 0.02
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "ask": "[refused] Is this safe?",
+      "change": {
+        "state": "draft",
+        "summary": "Drop the deprecated retry field",
+        "diff": "- retry?: number"
+      }
+    },
+    "answers": {
+      "procedure": {
+        "_tag": "Refused",
+        "reason": "content policy"
+      }
+    }
+  },
+  {
+    "request": {
+      "ask": "Can you review this?",
+      "change": {
+        "state": "withdrawn",
+        "summary": "Drop the deprecated retry field",
+        "diff": "- retry?: number"
+      }
+    },
+    "answers": {}
+  }
+]

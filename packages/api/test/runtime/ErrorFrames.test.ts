@@ -9,6 +9,7 @@ import * as UpDecision from "effect/ai/Decision"
 import * as DecisionModel from "effect/ai/DecisionModel"
 import { TestClock } from "effect/testing"
 import { Bridge, Budget, Decision, Deployment, Engine, Planner, Q, Transport } from "../../src/index.ts"
+import * as Discern from "../../src/discern/index.ts"
 import { Provider } from "../../src/providers/index.ts"
 import { ScriptedHttp } from "../../src/testing/index.ts"
 
@@ -67,6 +68,7 @@ const failures: Readonly<Record<string, Effect.Effect<unknown, unknown>>> = {
   "a plan refusal behind the Bridge": DecisionModel.decide(Upstream, { input: "y".repeat(400_000) }).pipe(
     Effect.provide(Bridge.layerDecisionModel.pipe(Layer.provide(live(denied))))
   ),
+  "malformed discern criteria": Effect.suspend(() => Effect.fromResult(Discern.decodeChoiceCriteria({ minProbability: 80 }))),
   "an incomplete answer": Engine.decideAll(Asked, "x").pipe(Effect.provide(Engine.local({ answer: () => undefined })))
 }
 

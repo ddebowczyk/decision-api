@@ -1,0 +1,15 @@
+{
+  "tolerance": 0.001,
+  "criteria": { "minProbability": 0.8, "maxUndetermined": 0 },
+  "band": { "lower": 0.3, "upper": 0.7, "maxUndetermined": 0 },
+  "choices": [
+    { "p": 0.9, "expected": "billing" },
+    { "p": 0.1, "expected": "support" },
+    { "p": 0.6, "expected": null }
+  ],
+  "booleans": [
+    { "p": 0.9, "expected": true },
+    { "p": 0.1, "expected": false },
+    { "p": 0.5, "expected": null }
+  ]
+}

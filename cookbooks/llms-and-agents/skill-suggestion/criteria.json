@@ -1,0 +1,11 @@
+{
+  "shortlist": {
+    "minProbability": 0.5,
+    "maxUndetermined": 0
+  },
+  "verify": {
+    "lower": 0.75,
+    "upper": 0.75,
+    "maxUndetermined": 0
+  }
+}

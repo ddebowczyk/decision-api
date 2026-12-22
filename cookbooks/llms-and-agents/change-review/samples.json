@@ -1,0 +1,144 @@
+[
+  {
+    "input": {
+      "summary": "Drop the deprecated retry field",
+      "diff": "- retry?: number"
+    },
+    "answers": {
+      "impact": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "none": 0.02,
+          "additive": 0.02,
+          "behavioral": 0.05,
+          "breaking": 0.91
+        }
+      },
+      "regression": 0.91
+    }
+  },
+  {
+    "input": {
+      "summary": "Rename a public export",
+      "diff": "- export const run\n+ export const start"
+    },
+    "answers": {
+      "impact": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "none": 0.02,
+          "additive": 0.03,
+          "behavioral": 0.1,
+          "breaking": 0.85
+        }
+      },
+      "regression": 0.35
+    }
+  },
+  {
+    "input": {
+      "summary": "Rewrite the cache eviction loop",
+      "diff": "- evictOldest()\n+ evictLeastUsed()"
+    },
+    "answers": {
+      "impact": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "none": 0.04,
+          "additive": 0.02,
+          "behavioral": 0.9,
+          "breaking": 0.04
+        }
+      },
+      "regression": 0.88
+    }
+  },
+  {
+    "input": {
+      "summary": "Fix a typo in a log message",
+      "diff": "- 'conection lost'\n+ 'connection lost'"
+    },
+    "answers": {
+      "impact": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "none": 0.97,
+          "additive": 0.01,
+          "behavioral": 0.01,
+          "breaking": 0.01
+        }
+      },
+      "regression": 0.03
+    }
+  },
+  {
+    "input": {
+      "summary": "[risk unclear] Loosen the retry timeout",
+      "diff": "- timeout: 100\n+ timeout: 500"
+    },
+    "answers": {
+      "impact": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "none": 0.05,
+          "additive": 0.03,
+          "behavioral": 0.88,
+          "breaking": 0.04
+        }
+      },
+      "regression": 0.62
+    }
+  },
+  {
+    "input": {
+      "summary": "[impact unclear] Tighten input validation",
+      "diff": "+ if (name === '') return invalid"
+    },
+    "answers": {
+      "impact": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "none": 0.05,
+          "additive": 0.05,
+          "behavioral": 0.45,
+          "breaking": 0.45
+        }
+      },
+      "regression": 0.1
+    }
+  },
+  {
+    "input": {
+      "summary": "[impact check refused] Update the changelog",
+      "diff": "+ Fixed a typo"
+    },
+    "answers": {
+      "impact": {
+        "_tag": "Refused",
+        "reason": "content policy"
+      },
+      "regression": 0.02
+    }
+  },
+  {
+    "input": {
+      "summary": "[risk check refused] Update the changelog",
+      "diff": "+ Fixed a typo"
+    },
+    "answers": {
+      "impact": {
+        "_tag": "Distribution",
+        "probabilities": {
+          "none": 0.97,
+          "additive": 0.01,
+          "behavioral": 0.01,
+          "breaking": 0.01
+        }
+      },
+      "regression": {
+        "_tag": "Refused",
+        "reason": "content policy"
+      }
+    }
+  }
+]

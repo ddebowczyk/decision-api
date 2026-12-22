@@ -17,15 +17,16 @@ The example exercises two paths with a fake engine. An answered ticket routes to
 
 ## Use it in an application
 
-Download the package tarball from [GitHub Releases](https://github.com/ddebowczyk/decision-api/releases). For v0.3.0, install the archive alongside its Effect peer dependency.
+Download the package tarball from [GitHub Releases](https://github.com/ddebowczyk/decision-api/releases). Install the archive alongside its Effect peer dependency.
 
 ```sh
-pnpm add ./decisions-api-0.5.0.tgz effect@4.1.7
+pnpm add ./decisions-api-1.0.0.tgz effect@4.1.7
 ```
 
 ## Documentation
 
 - [Agent cheatsheet](CHEATSHEET.md) — a runnable TypeScript example and a guide to choosing an entry point.
+- [Cookbooks](cookbooks/README.md) — 39 small programs that run offline, from function calling to threshold calibration.
 - [Decision lifecycle](docs/design.md) — how definitions become calls and how to interpret results.
 - [Provider design](docs/providers.md) — how model capabilities, codecs, and fallback fit together.
 - [API and provider reference](packages/api/README.md) — supported providers, configuration, and native features.

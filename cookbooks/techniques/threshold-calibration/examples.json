@@ -1,0 +1,89 @@
+[
+  {
+    "input": "Checkout is down for every customer.",
+    "answers": {
+      "urgent": 0.96
+    },
+    "expected": true
+  },
+  {
+    "input": "Payments fail with a 500 error since the last deploy.",
+    "answers": {
+      "urgent": 0.91
+    },
+    "expected": true
+  },
+  {
+    "input": "Our API key stopped working and orders are stuck.",
+    "answers": {
+      "urgent": 0.84
+    },
+    "expected": true
+  },
+  {
+    "input": "Login is very slow for the whole company today.",
+    "answers": {
+      "urgent": 0.72
+    },
+    "expected": true
+  },
+  {
+    "input": "URGENT!!! Please send me last month's invoice.",
+    "answers": {
+      "urgent": 0.66
+    },
+    "expected": false
+  },
+  {
+    "input": "Some webhooks are arriving twice and charging people again.",
+    "answers": {
+      "urgent": 0.58
+    },
+    "expected": true
+  },
+  {
+    "input": "The dashboard looked odd this morning but is fine now.",
+    "answers": {
+      "urgent": 0.55
+    },
+    "expected": false
+  },
+  {
+    "input": "Export to CSV drops the last column.",
+    "answers": {
+      "urgent": 0.42
+    },
+    "expected": false
+  },
+  {
+    "input": "Small thing: nobody can reset a password.",
+    "answers": {
+      "urgent": 0.31
+    },
+    "expected": true
+  },
+  {
+    "input": "How do I add a teammate?",
+    "answers": {
+      "urgent": 0.12
+    },
+    "expected": false
+  },
+  {
+    "input": "Love the new design!",
+    "answers": {
+      "urgent": 0.06
+    },
+    "expected": false
+  },
+  {
+    "input": "[refused] Hello.",
+    "answers": {
+      "urgent": {
+        "_tag": "Refused",
+        "reason": "content policy"
+      }
+    },
+    "expected": false
+  }
+]

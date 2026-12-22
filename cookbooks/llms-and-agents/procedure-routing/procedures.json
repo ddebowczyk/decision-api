@@ -1,0 +1,14 @@
+{
+  "review": {
+    "description": "Judge whether a change is safe to release",
+    "states": ["draft", "approved"]
+  },
+  "explain": {
+    "description": "Say in plain language what a change does",
+    "states": ["draft", "approved", "released"]
+  },
+  "release": {
+    "description": "Release a change to production",
+    "states": ["approved"]
+  }
+}

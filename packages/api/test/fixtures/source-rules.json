@@ -11,6 +11,8 @@
     { "name": "try/catch block", "pattern": "\\btry \\{", "fix": "use Result.try or Effect.try" },
     { "name": "ambient clock or randomness", "pattern": "\\bDate\\.now|\\bnew Date\\(|\\bMath\\.random", "fix": "use Clock and Random" },
     { "name": "structural tag check", "pattern": "[\"']_?[a-zA-Z]+[\"'] in [a-z]", "fix": "use a tagged value or Predicate.hasProperty" },
-    { "name": "Node-only import", "pattern": "from [\"']node:", "fix": "take the capability as an Effect service" }
+    { "name": "Node-only import", "pattern": "from [\"']node:", "fix": "take the capability as an Effect service" },
+    { "name": "Discern import elsewhere in src", "pattern": "from [\"'][^\"']*/discern/", "fix": "Discern reads answers; nothing in the engine depends on it" },
+    { "name": "import other than effect, the domain and Discern itself", "in": "discern/", "pattern": "from [\"'](?!effect[\"']|\\./|\\.\\./domain/)[^\"']*[\"']", "fix": "keep Discern pure: effect, src/domain and its own files only" }
   ]
 }

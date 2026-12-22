@@ -1,0 +1,21 @@
+{
+  "review": { "lower": 0.45, "upper": 0.85, "maxUndetermined": 0.25 },
+  "cutoff": { "lower": 0.75, "upper": 0.75, "maxUndetermined": 0 },
+  "respan": { "lower": 0.5, "upper": 0.5, "maxUndetermined": 0 },
+  "respanLimit": 0.05,
+  "cases": {
+    "certainly false": { "band": "review", "p": 0, "expected": false },
+    "just below lower": { "band": "review", "p": 0.449, "expected": false },
+    "at lower": { "band": "review", "p": 0.45, "expected": "InsideIndecisionBand" },
+    "just above lower": { "band": "review", "p": 0.451, "expected": "InsideIndecisionBand" },
+    "just below upper": { "band": "review", "p": 0.849, "expected": "InsideIndecisionBand" },
+    "at upper": { "band": "review", "p": 0.85, "expected": true },
+    "certainly true": { "band": "review", "p": 1, "expected": true },
+    "just below a single cutoff": { "band": "cutoff", "p": 0.749, "expected": false },
+    "at a single cutoff": { "band": "cutoff", "p": 0.75, "expected": true },
+    "just above a single cutoff": { "band": "cutoff", "p": 0.751, "expected": true },
+    "mass at the limit": { "band": "review", "p": 1, "undetermined": 0.25, "expected": true },
+    "mass above the limit": { "band": "review", "p": 1, "undetermined": 0.26, "expected": "UndeterminedMass" },
+    "mass of zero": { "band": "cutoff", "p": 1, "undetermined": 0, "expected": true }
+  }
+}

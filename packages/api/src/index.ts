@@ -3,7 +3,7 @@
  *
  * @since 0.1.0
  */
-export const version = "0.5.0" as const
+export const version = "1.0.0" as const
 
 export * as Answer from "./domain/Answer.ts"
 export * as Decision from "./domain/Decision.ts"

@@ -1,0 +1,10 @@
+{
+  "targetAccuracy": 0.95,
+  "printedDecimals": 3,
+  "candidates": {
+    "cutoff 0.5": { "lower": 0.5, "upper": 0.5, "maxUndetermined": 0 },
+    "cutoff 0.7": { "lower": 0.7, "upper": 0.7, "maxUndetermined": 0 },
+    "band 0.3-0.7": { "lower": 0.3, "upper": 0.7, "maxUndetermined": 0 },
+    "band 0.2-0.8": { "lower": 0.2, "upper": 0.8, "maxUndetermined": 0 }
+  }
+}
