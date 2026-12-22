@@ -1,0 +1,11 @@
+{
+  "impact": {
+    "minProbability": 0.8,
+    "maxUndetermined": 0
+  },
+  "regression": {
+    "lower": 0.5,
+    "upper": 0.8,
+    "maxUndetermined": 0
+  }
+}

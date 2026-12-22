@@ -1,0 +1,12 @@
+{
+  "risk": {
+    "lower": 0.45,
+    "upper": 0.85,
+    "maxUndetermined": 0
+  },
+  "support": {
+    "lower": 0.75,
+    "upper": 0.75,
+    "maxUndetermined": 0
+  }
+}

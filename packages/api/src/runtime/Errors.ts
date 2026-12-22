@@ -60,8 +60,9 @@ export const explain = (error: unknown): Explanation => {
  *   failure such as a 4xx, a plan or preparation error). Retrying the same
  *   thing will not help.
  * - `misconfigured`: the engine could not be built or the definition is
- *   malformed (`ConfigError`, `ProviderError`, `DefinitionError`). Unknown
- *   values are `rejected`, not `misconfigured`.
+ *   malformed (`ConfigError`, `ProviderError`, `DefinitionError`), or the
+ *   criteria for an answer are (`DiscernCriteriaError`). Unknown values are
+ *   `rejected`, not `misconfigured`.
  *
  * `source` says where it came from. `status` is the HTTP status when a
  * response arrived. `retryable` is true only for `unavailable`. Per-question
@@ -89,7 +90,8 @@ const CAUSES: Readonly<Record<string, Pick<Classification, "kind" | "source">>> 
   ConfigError: misconfigured,
   ProviderError: misconfigured,
   DefinitionError: misconfigured,
-  DeploymentDataError: misconfigured
+  DeploymentDataError: misconfigured,
+  DiscernCriteriaError: misconfigured
 }
 
 /**

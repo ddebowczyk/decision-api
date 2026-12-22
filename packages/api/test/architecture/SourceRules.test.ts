@@ -13,9 +13,11 @@ const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").rep
 const sources = files.filter(({ path }) => path.endsWith(".ts")).map(({ path, text }) => ({ path, text: code(text) }))
 
 describe("source rules (test/fixtures/source-rules.json)", () => {
-  for (const { fix, name, pattern } of rules.forbidden) {
+  // `in` limits a rule to the files under one directory of `src`.
+  const forbidden: ReadonlyArray<{ readonly name: string; readonly pattern: string; readonly fix: string; readonly in?: string }> = rules.forbidden
+  for (const { fix, in: directory = "", name, pattern } of forbidden) {
     it(`no ${name}: ${fix}`, () => {
-      const found = sources.flatMap(({ path, text }) => [...text.matchAll(new RegExp(pattern, "g"))].map((m) => `${path}: ${m[0]}`))
+      const found = sources.filter(({ path }) => path.startsWith(directory)).flatMap(({ path, text }) => [...text.matchAll(new RegExp(pattern, "g"))].map((m) => `${path}: ${m[0]}`))
       assert.deepStrictEqual(found, [])
     })
   }

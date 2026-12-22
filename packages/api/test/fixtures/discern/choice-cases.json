@@ -1,0 +1,25 @@
+{
+  "tolerance": 0.01,
+  "labels": ["a", "b", "c", "d"],
+  "cases": {
+    "probability just below": { "p": [0.79, 0.21, 0, 0], "criteria": { "minProbability": 0.8, "maxUndetermined": 0 }, "expected": { "_tag": "BelowMinProbability", "probability": 0.79, "required": 0.8 } },
+    "probability at the minimum": { "p": [0.8, 0.2, 0, 0], "criteria": { "minProbability": 0.8, "maxUndetermined": 0 }, "expected": "a" },
+    "probability just above": { "p": [0.81, 0.19, 0, 0], "criteria": { "minProbability": 0.8, "maxUndetermined": 0 }, "expected": "a" },
+    "margin just below": { "p": [0.75, 0.25, 0, 0], "criteria": { "minMargin": 0.51, "maxUndetermined": 0 }, "expected": { "_tag": "BelowMinMargin", "margin": 0.5, "required": 0.51 } },
+    "margin at the minimum": { "p": [0.75, 0.25, 0, 0], "criteria": { "minMargin": 0.5, "maxUndetermined": 0 }, "expected": "a" },
+    "margin just above": { "p": [0.75, 0.25, 0, 0], "criteria": { "minMargin": 0.49, "maxUndetermined": 0 }, "expected": "a" },
+    "entropy just above": { "p": [0.5, 0.5, 0, 0], "criteria": { "maxEntropyBits": 0.99, "maxUndetermined": 0 }, "expected": { "_tag": "AboveMaxEntropy", "entropyBits": 1, "limit": 0.99 } },
+    "entropy at the maximum": { "p": [0.5, 0.5, 0, 0], "criteria": { "maxEntropyBits": 1, "maxUndetermined": 0 }, "expected": "a" },
+    "entropy above one bit is accepted when allowed": { "p": [0.25, 0.25, 0.25, 0.25], "criteria": { "maxEntropyBits": 2, "maxUndetermined": 0 }, "expected": "a" },
+    "a tie passes on the chosen label with only a probability": { "p": [0.5, 0.5, 0, 0], "label": "b", "criteria": { "minProbability": 0.5, "maxUndetermined": 0 }, "expected": "b" },
+    "a tie has no margin": { "p": [0.5, 0.5, 0, 0], "label": "b", "criteria": { "minMargin": 0.01, "maxUndetermined": 0 }, "expected": { "_tag": "BelowMinMargin", "margin": 0, "required": 0.01 } },
+    "the chosen label is tested, not the mode": { "p": [0.503, 0.497, 0, 0], "label": "b", "criteria": { "minProbability": 0.5, "maxUndetermined": 0 }, "expected": { "_tag": "BelowMinProbability", "probability": 0.497, "required": 0.5 } },
+    "several failures report the probability first": { "p": [0.5, 0.5, 0, 0], "criteria": { "minProbability": 0.8, "minMargin": 0.2, "maxEntropyBits": 0.5, "maxUndetermined": 0 }, "expected": { "_tag": "BelowMinProbability", "probability": 0.5, "required": 0.8 } },
+    "margin is reported before entropy": { "p": [0.5, 0.5, 0, 0], "criteria": { "minMargin": 0.2, "maxEntropyBits": 0.5, "maxUndetermined": 0 }, "expected": { "_tag": "BelowMinMargin", "margin": 0, "required": 0.2 } },
+    "mass is reported before the probability": { "p": [0.25, 0.25, 0, 0], "undetermined": 0.5, "criteria": { "minProbability": 0.8, "maxUndetermined": 0.25 }, "expected": { "_tag": "UndeterminedMass", "mass": 0.5, "limit": 0.25 } },
+    "a high conditional probability does not hide the mass": { "p": [0.1, 0, 0, 0], "undetermined": 0.9, "criteria": { "minProbability": 0.8, "maxUndetermined": 0 }, "expected": { "_tag": "UndeterminedMass", "mass": 0.9, "limit": 0 } },
+    "mass at the limit": { "p": [0.75, 0, 0, 0], "undetermined": 0.25, "criteria": { "minProbability": 0.8, "maxUndetermined": 0.25 }, "expected": "a" },
+    "mass of zero": { "p": [1, 0, 0, 0], "undetermined": 0, "criteria": { "minProbability": 0.8, "maxUndetermined": 0 }, "expected": "a" },
+    "a label without a distribution": { "label": "a", "criteria": { "minProbability": 0, "maxUndetermined": 1 }, "expected": { "_tag": "MissingDistribution" } }
+  }
+}

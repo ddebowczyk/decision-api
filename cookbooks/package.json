@@ -1,0 +1,16 @@
+{
+  "name": "@decisions/cookbooks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@decisions/api": "workspace:*",
+    "effect": "4.1.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "7.0.2"
+  }
+}

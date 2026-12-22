@@ -1,0 +1,34 @@
+{
+  "ChoiceCriteria": {
+    "accepted": {
+      "probability only": { "minProbability": 0.8, "maxUndetermined": 0 },
+      "margin only, at its bounds": { "minMargin": 0, "maxUndetermined": 1 },
+      "entropy above one bit": { "maxEntropyBits": 1.5, "maxUndetermined": 0 },
+      "all checks": { "minProbability": 1, "minMargin": 1, "maxEntropyBits": 0, "maxUndetermined": 0.05 }
+    },
+    "rejected": {
+      "no evidence check": { "raw": { "maxUndetermined": 0 }, "mentions": ["minProbability", "minMargin", "maxEntropyBits"] },
+      "mass limit missing": { "raw": { "minProbability": 0.8 }, "mentions": ["maxUndetermined"] },
+      "misspelled key": { "raw": { "minProbability": 0.8, "minMargn": 0.2, "maxUndetermined": 0 }, "mentions": ["minMargn"] },
+      "probability above one": { "raw": { "minProbability": 80, "maxUndetermined": 0 }, "mentions": ["minProbability"] },
+      "negative margin": { "raw": { "minMargin": -0.1, "maxUndetermined": 0 }, "mentions": ["minMargin"] },
+      "negative entropy": { "raw": { "maxEntropyBits": -1, "maxUndetermined": 0 }, "mentions": ["maxEntropyBits"] },
+      "every mistake at once": { "raw": { "minProbability": 2, "minMargin": -1, "extra": 1 }, "mentions": ["minProbability", "minMargin", "extra", "maxUndetermined"] },
+      "not an object": { "raw": null, "mentions": ["ChoiceCriteria"] }
+    }
+  },
+  "ProbabilityBand": {
+    "accepted": {
+      "review range": { "lower": 0.45, "upper": 0.85, "maxUndetermined": 0 },
+      "single cutoff": { "lower": 0.75, "upper": 0.75, "maxUndetermined": 0 },
+      "whole interval": { "lower": 0, "upper": 1, "maxUndetermined": 1 }
+    },
+    "rejected": {
+      "reversed bounds": { "raw": { "lower": 0.85, "upper": 0.45, "maxUndetermined": 0 }, "mentions": ["lower", "upper"] },
+      "mass limit missing": { "raw": { "lower": 0.45, "upper": 0.85 }, "mentions": ["maxUndetermined"] },
+      "upper missing": { "raw": { "lower": 0.45, "maxUndetermined": 0 }, "mentions": ["upper"] },
+      "unknown key": { "raw": { "lower": 0.4, "upper": 0.6, "maxUndetermined": 0, "minProbability": 0.8 }, "mentions": ["minProbability"] },
+      "every mistake at once": { "raw": { "lower": -1, "upper": 2, "extra": 1 }, "mentions": ["lower", "upper", "extra", "maxUndetermined"] }
+    }
+  }
+}
